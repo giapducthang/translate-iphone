@@ -11,8 +11,8 @@ Giọng nói được nhận dạng ngay trên máy, sau đó phần chữ đư�
 ## Cài đặt
 
 1. Repo phải để **công khai (Public)**.
-2. Tắt hoặc xoá script dịch video cũ trong Userscripts, nếu có.
-3. Mở link này trong Safari, chạm nút menu trang cạnh thanh địa chỉ, chọn **Userscripts**, rồi chọn cài đặt:
+2. Nếu đã cài bản trước (tên **Translate iPhone** hoặc **Dich video**), tắt nó trong Userscripts hoặc xoá file của nó.
+3. Mở link này trong Safari, chạm nút menu trang cạnh thanh địa chỉ, chọn **Userscripts**, rồi bấm **Install** cho script **Dich Video iPhone**:
 
    https://raw.githubusercontent.com/giapducthang/translate-iphone/main/translate-iphone.user.js
 4. Mở một trang bất kỳ. Khi thấy "Đã kết nối GitHub", tải lại trang là dùng được.
