@@ -21,6 +21,15 @@ Trước khi đề xuất số mới: xem tag cao nhất đang có trên repo, x
 - `translate-iphone.user.js` cập nhật riêng qua Userscripts, theo số `@version` trong chính file đó.
 - `main.js` tải `offline/` và `fonts/` theo mã commit cố định. Đổi file trong đó thì phải đổi mã commit trong `main.js`.
 
+- Đổi mã commit ghim (`BASE`, `LITE_BASE`, `OFFLINE_BASE`) thì phải tính lại bảng `SUMS` trong `main.js`: `kích thước:32 ký tự đầu của SHA-256`. Sai bảng này thì máy người dùng từ chối file.
+- `main.js` phải gọi `LOADER.ready()` khi giao diện đã hiện và `LOADER.fail(lỗi)` khi không dựng được. File kết nối dựa vào đó để quay về bản trước.
+
+## Bảo mật (giữ nguyên khi sửa mã)
+
+- Tin nhắn giữa các khung phải đi qua `link.pack` / `link.open` (có chữ ký). Không xử lý `postMessage` chưa kiểm tra.
+- Giao diện gắn qua `sealed()`: shadow root đóng, chỉ nhận thao tác thật của người dùng.
+- Địa chỉ do trang đưa ra phải qua `gmGet` (chặn mạng nội bộ).
+
 ## README
 
 - README chỉ ghi thông tin chính của repo: công dụng, cài đặt, cách dùng, giới hạn, bảo mật, giấy phép.

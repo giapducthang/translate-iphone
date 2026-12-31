@@ -1,3 +1,4 @@
+// Translate iPhone. Copyright (c) 2026 giapducthang. Giay phep: PolyForm Noncommercial 1.0.0 (xem file LICENSE).
 // Phien ban lay theo tag cua repo (vi du v0.1.0), khong ghi trong file nay.
 
 /* Nhan dang giong noi: https://github.com/dkaraush/tinyasr (Apache-2.0), tai ve khi bam Bat dau.
@@ -43,28 +44,110 @@
   const cfg = { src: 'en', dst: 'vi', dual: false, full: true, via: 'google', mine: [], x: 0.04, y: 0.8, ...LOOK, ...SUBS };   // x, y: vi tri nut (0..1)
   let lookRev = 0;   // tang moi khi doi giao dien, de phu de ve lai
   const hasGM = typeof GM !== 'undefined' && GM;
+  const dirty = new Set();   // muc da doi trong trang nay nhung chua ghi xong
+  const setCfg = (o) => { for (const k in o) { cfg[k] = o[k]; dirty.add(k); } };
+  const storedCfg = async () => { const o = JSON.parse((await GM.getValue('cfg', '{}')) || '{}'); return o && typeof o === 'object' ? o : {}; };
   async function loadCfg() {
-    try { Object.assign(cfg, JSON.parse((await GM.getValue('cfg', '{}')) || '{}')); } catch (e) { /* mac dinh */ }
+    try { const o = await storedCfg(); for (const k in o) if (!dirty.has(k)) cfg[k] = o[k]; } catch (e) { /* mac dinh */ }
     if (!modelOf(cfg.src)) cfg.src = 'en';
     if (cfg.icon === '文A') cfg.icon = LOOK.icon;
     if (cfg.subFont === 'narrow') cfg.subFont = 'oswald';
     if (!Array.isArray(cfg.mine)) cfg.mine = [];
   }
-  async function saveCfg() { try { await GM.setValue('cfg', JSON.stringify(cfg)); } catch (e) { /* bo qua */ } }
+  let saving = Promise.resolve();
+  function saveCfg() {   // tab khac co the vua luu: doc ban moi nhat roi chi ghi de nhung muc doi o day
+    return (saving = saving.then(async () => {
+      try {
+        const mine = [...dirty].map((k) => [k, cfg[k]]);
+        if (!mine.length) return;
+        await GM.setValue('cfg', JSON.stringify({ ...(await storedCfg().catch(() => ({}))), ...Object.fromEntries(mine) }));
+        for (const [k, v] of mine) if (cfg[k] === v) dirty.delete(k);
+      } catch (e) { /* bo qua */ }
+    }));
+  }
+
+  // ---------------------------------------------------------------- SHA-256, dung de ky tin nhan giua cac khung (trang http khong co crypto.subtle)
+  const SHA = (() => {
+    const root = (p, k) => { const v = p ** (1 / k); return ((v - Math.floor(v)) * 4294967296) | 0; }, K = [], H = [];
+    for (let n = 2; K.length < 64; n++) { let ok = true; for (let d = 2; d * d <= n; d++) if (n % d === 0) { ok = false; break; } if (ok) { if (H.length < 8) H.push(root(n, 2)); K.push(root(n, 3)); } }
+    return { K, H };
+  })();
+  function sha256(text) {
+    const m = new TextEncoder().encode(text), n = ((m.length + 8) >> 6) + 1, b = new Uint8Array(n * 64), v = new DataView(b.buffer), w = new Int32Array(64), h = SHA.H.slice();
+    b.set(m); b[m.length] = 128; v.setUint32(b.length - 4, m.length * 8); v.setUint32(b.length - 8, Math.floor(m.length / 536870912));
+    const rot = (x, c) => (x >>> c) | (x << (32 - c));
+    for (let o = 0; o < b.length; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = v.getInt32(o + i * 4);
+      for (let i = 16; i < 64; i++) { const x = w[i - 15], y = w[i - 2]; w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ (x >>> 3)) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ (y >>> 10)); }
+      let [a, c, d, e, f, g, j, k] = h;
+      for (let i = 0; i < 64; i++) {
+        const p = (k + (rot(f, 6) ^ rot(f, 11) ^ rot(f, 25)) + ((f & g) ^ (~f & j)) + SHA.K[i] + w[i]) | 0, q = ((rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & c) ^ (a & d) ^ (c & d))) | 0;
+        k = j; j = g; g = f; f = (e + p) | 0; e = d; d = c; c = a; a = (p + q) | 0;
+      }
+      [a, c, d, e, f, g, j, k].forEach((x, i) => { h[i] = (h[i] + x) | 0; });
+    }
+    return h.map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
+  }
+  const randHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+  // Khung giao dien: trang web khong nhin vao trong duoc (closed), va chi nhan cu cham that cua nguoi dung
+  function sealed(host) {
+    const root = host.attachShadow({ mode: 'closed' });
+    for (const t of ['click', 'pointerdown', 'pointerup', 'input', 'change', 'keydown']) root.addEventListener(t, (e) => { if (!e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    return root;
+  }
 
   // ---------------------------------------------------------------- mang
   // fetch cua trang truoc (co Referer, cookie); bi CORS / CSP chan thi qua GM.xmlHttpRequest
   const viaGM = new Set();
-  function gmGet(url, headers, type) {
+  const WHOLE = 100e6, GM_WHOLE = 24e6;   // may chu khong cho tai tung phan: chi nhan ca file neu nho hon muc nay
+  const tooBig = () => Object.assign(new Error('máy chủ không cho tải từng phần, mà video lại quá lớn để tải cả file'), { final: true });
+  // dia chi trong mang noi bo (bo dinh tuyen, may khac trong nha)
+  const inner = (h) => {
+    h = String(h).toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (h.includes(':')) return /^::|^f[cd]|^fe[89ab]/.test(h);
+    return !h.includes('.') || /\.(local|localhost|lan|home|internal|intranet|home\.arpa)$/.test(h) || (/^[\d.]+$/.test(h) && /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(h));
+  };
+  // Dia chi video do trang dua ra, nen khong de mot trang ngoai Internet muon tien ich goi vao mang nha
+  function allowed(url) {
+    const u = new URL(url, location.href);
+    if (!/^https?:$/.test(u.protocol)) return false;
+    return !inner(u.hostname) || (!!location.hostname && inner(location.hostname));
+  }
+  function gmGet(url, headers, type, ranged) {
     return new Promise((ok, no) => {
       if (!hasGM || !GM.xmlHttpRequest) return no(new Error('không có GM.xmlHttpRequest'));
-      GM.xmlHttpRequest({
+      if (!allowed(url)) return no(Object.assign(new Error('địa chỉ video nằm trong mạng nội bộ nên bị chặn'), { final: true }));
+      let ctl = null;
+      const d = {
         method: 'GET', url, headers: headers || {}, responseType: type, timeout: 60000,
         onload: (r) => (r.status >= 200 && r.status < 300
-          ? ok({ status: r.status, body: r.response }) : no(new Error('HTTP ' + r.status))),
+          ? ok({ status: r.status, body: r.response }) : no(new Error(r.status ? 'HTTP ' + r.status : 'lỗi mạng'))),
         onerror: () => no(new Error('lỗi mạng')), ontimeout: () => no(new Error('quá thời gian')),
-      });
+      };
+      // xin mot phan ma may chu tra ca file: file lon thi ngat ngay khi vua nhan tieu de
+      if (ranged) d.onreadystatechange = (r) => {
+        if (r.readyState < 2 || r.readyState > 3 || r.status !== 200) return;
+        const n = /^content-length:\s*(\d+)/im.exec(r.responseHeaders || '');
+        if (n && Number(n[1]) <= GM_WHOLE) return;
+        no(tooBig());
+        try { if (ctl && ctl.abort) ctl.abort(); } catch (e) { /* bo qua */ }
+      };
+      ctl = GM.xmlHttpRequest(d);
     });
+  }
+  // doc het noi dung nhung dung lai neu vuot qua muc cho phep
+  async function readAll(r) {
+    const n = Number(r.headers.get('content-length')) || 0;
+    if (n > WHOLE) { r.body.cancel().catch(() => {}); throw tooBig(); }
+    const rd = r.body.getReader(), parts = [];
+    for (let k = 0; ;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      parts.push(value); k += value.length;
+      if (k > WHOLE) { rd.cancel().catch(() => {}); throw tooBig(); }
+    }
+    return new Blob(parts).arrayBuffer();
   }
   async function get(url, type, range) {
     const host = new URL(url, location.href).host;
@@ -73,10 +156,10 @@
       try {
         const r = await fetch(url, { headers });
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        if (range && r.status === 200 && Number(r.headers.get('content-length')) > 3e8) throw new Error('máy chủ không cho tải từng phần');
+        if (range && r.status === 200) return { status: 200, body: await readAll(r) };
         return { status: r.status, body: type === 'text' ? await r.text() : await r.arrayBuffer() };
       } catch (e) {
-        if (!hasGM) throw e;
+        if (!hasGM || e.final) throw e;
         const res = await gmRanges(url, type, range, headers);
         viaGM.add(host);
         return res;
@@ -86,12 +169,12 @@
   }
   // Userscripts chuyen du lieu nhi phan qua mang so, nen chia nho de do ton RAM
   async function gmRanges(url, type, range, headers) {
-    if (!range || range[1] - range[0] <= GM_CHUNK) return gmGet(url, headers, type);
+    if (!range || range[1] - range[0] <= GM_CHUNK) return gmGet(url, headers, type, !!range);
     const out = new Uint8Array(range[1] - range[0]);
     let n = 0;
     while (n < out.length) {
       const a = range[0] + n, b = Math.min(range[1], a + GM_CHUNK);
-      const r = await gmGet(url, { Range: `bytes=${a}-${b - 1}` }, type);
+      const r = await gmGet(url, { Range: `bytes=${a}-${b - 1}` }, type, true);
       if (r.status !== 206) return r;
       const u = new Uint8Array(r.body);
       out.set(u, n); n += u.length;
@@ -99,19 +182,78 @@
     }
     return { status: 206, body: out.buffer.slice(0, n) };
   }
+  let kept = null;   // file may chu tra nguyen ca: giu lai dung tiep, khong tai lai moi 10 giay
   const fetchBytes = async (url, range) => {
+    if (range && kept && kept.url === url) return kept.u.subarray(range[0], range[1]);
     const r = await get(url, 'arraybuffer', range);
     const u = new Uint8Array(r.body);
-    return range && r.status === 200 ? u.subarray(range[0], range[1]) : u;
+    if (!range || r.status !== 200) return u;
+    kept = { url, u };
+    return u.subarray(range[0], range[1]);
   };
 
-  // File cua tinyasr: giu trong Cache Storage cua trang de lan sau khong tai lai
+  // Kich thuoc va dau van tay (SHA-256, 32 ky tu dau) cua cac file tai ve. Doi ma commit ghim o tren thi phai tinh lai bang nay.
+  const SUMS = {
+    'web/tinyasr.wasm': '885977:feaf674f85b66ff80243397f3c10f103',
+    'web/tinyasr-relaxed.wasm': '881201:02f5b68c069a71596817992adfdfeb16',
+    'models/silero_vad.onnx.gz': '1936861:4f4fd094f7d05a852d037c5c190c91fd',
+    'models/en-ru-uk.tzf.gz': '33400935:5215d4e6c90b9c119f1267862d83833b',
+    'models/ja.tzf.gz': '38764152:a45ae9ceefd835f445129186d305162e',
+    'models/ko.tzf.gz': '37771646:90628502ceb88b0d06f7d47a0d01f2a2',
+    'models/zh.tzf.gz': '37248441:5c381dab6ed388ac485c957835e3fe0d',
+    'models/yue.tzf.gz': '39728127:8e7cce5aed5c546930259bb7f0eb5073',
+    'models/en-es-it-pt.tzf.gz': '32201841:7f2dcfcf16abd076769291aff538afa4',
+    'models/fr-de.tzf.gz': '32274593:bad824503ae2250abab9004e36e86374',
+    'models/vi.tzf.gz': '36794081:3181dd5e2382c447fb09e204b90dd43f',
+    'models/th-lo.tzf.gz': '36804890:eb8454822468b5d6b84846cd51ad92b1',
+    'models/id-ms.tzf.gz': '31307751:6182c427226c7ac59e92690fb86cde84',
+    'models/ar.tzf.gz': '31288207:5fe1ead077de58c3ad899b9ca8f25bf6',
+    'models/hi-mr-ur.tzf.gz': '31845599:5f537351717b1770462a9d5b5c073e02',
+    'models/tr-az.tzf.gz': '31313514:84120b4649fa4d0d44888ef149d03cac',
+    'models/pl-cs-sk.tzf.gz': '31813790:571550b959e5214de3d8426db75cf108',
+    'models/en-km.tzf.gz': '30127841:3c967ecf85208ef859f8610084df306b',
+    'models/my.tzf.gz': '35838550:d0deec7b8c745e5f66424c3b98e745d3',
+    'models/fa.tzf.gz': '35815700:aaec798b1752cac92070a21f76ade1eb',
+    'models/he.tzf.gz': '37799563:dcda824d137c690816796803af6dfcca',
+    'models/el.tzf.gz': '35845004:d3f8672c1908d2bcc34c92ee33b32ea8',
+    'models/nl-sv-no-da-is-af.tzf.gz': '38278216:f3953e13b986071c11fc333ae6d9ca97',
+    'models/hu-fi-et.tzf.gz': '37774766:1a9748a89206e1dd0d34111d36e9c26e',
+    'models/ro-sq.tzf.gz': '36809390:3ded1e7a2330cf38ebabbf1521d90f91',
+    'models/bg-sr-hr-bs-sl-mk.tzf.gz': '36792926:633afa5ce0d5f8395bf340c40d74135e',
+    'models/lt-lv.tzf.gz': '36807639:908d833e27a77289c20ff114b9567e45',
+    'models/ka-hy.tzf.gz': '36813389:28977ea8f4dae34968e1bc8f717dc8c3',
+    'models/ta-te-kn-ml.tzf.gz': '38749394:650a602c38c3472f0edc7aed79419fa0',
+    'models/bn.tzf.gz': '35834382:acf676cdf33b97072f83224a5af7af10',
+    'models/gu-bn-pa-si-or-as.tzf.gz': '38290793:5199fb8981ed019731d7baa1b0780436',
+    'models/kk-ky.tzf.gz': '37766871:8cebf29c2f128fbbeed46a93681f4730',
+    'models/mn.tzf.gz': '36715471:4ad0c074a4996f2e7de27a96504b5967',
+    'models/am.tzf.gz': '36730123:51a75b6df8bdc1b1d220015c5a984949',
+    'models/be.tzf.gz': '36771925:550c75a2e67f7d9a8f9a294a30d174ea',
+    'lite.wasm': '25729:b20b7c176b233ae9340f199b99b8fd7e',
+    'en-vi/lex.bin.gz': '2153958:8403d50ebd9c9e891256cd2ef86f34a7',
+    'en-vi/vocab.spm.gz': '401426:df6ed0fde3772757d1b330395e199b32',
+    'en-vi/model.bin.gz': '24227783:570a10ff90f06cfbc9b8062759f5b64b',
+  };
+  async function intact(path, raw) {
+    const [size, sum] = (SUMS[path] || '').split(':');
+    if (!size) return raw.byteLength > 0;
+    if (raw.byteLength !== Number(size)) return false;
+    let d;
+    try { d = await crypto.subtle.digest('SHA-256', raw); } catch (e) { return true; }   // trang http, hoac Safari khong nhan du lieu nay: chi so kich thuoc
+    return [...new Uint8Array(d, 0, 16)].map((x) => x.toString(16).padStart(2, '0')).join('') === sum;
+  }
+  const CACHE = 'dich-video-tinyasr';
+  const forget = async (path, base) => { try { await (await caches.open(CACHE)).delete((base || BASE) + path); } catch (e) { /* bo qua */ } };
+
+  // File cua tinyasr: giu trong Cache Storage cua trang de lan sau khong tai lai.
+  // Trang web cung ghi duoc vao kho nay, nen file lay ra luon phai kiem tra lai.
   async function asset(path, onProgress, base) {
     const url = (base || BASE) + path;
     let cache = null;
-    try { cache = await caches.open('dich-video-tinyasr'); } catch (e) { /* khong co cache */ }
+    try { cache = await caches.open(CACHE); } catch (e) { /* khong co cache */ }
     let raw = null;
     try { const hit = cache && await cache.match(url); if (hit) raw = await hit.arrayBuffer(); } catch (e) { /* tai lai */ }
+    if (raw && !await intact(path, raw)) { raw = null; await forget(path, base); }
     if (!raw) {
       try {
         const r = await fetch(url);
@@ -126,6 +268,7 @@
           if (onProgress) onProgress(n, total);
         }
         raw = await new Blob(parts).arrayBuffer();
+        if (!await intact(path, raw)) throw new Error('chưa tải đủ');
       } catch (e) {
         // CSP cua trang chan: tai tung MB qua GM
         const parts = [];
@@ -140,6 +283,7 @@
           if (r.status === 200 || r.body.byteLength < GM_CHUNK) break;
         }
         raw = await new Blob(parts).arrayBuffer();
+        if (!await intact(path, raw)) throw new Error('file ' + path + ' tải về bị thiếu hoặc hỏng, hãy thử lại');
       }
       try { if (cache) await cache.put(url, new Response(raw)); } catch (e) { /* het cho luu */ }
     }
@@ -177,8 +321,9 @@
       if (b[3] & 2) p += 2;
       const e = b.length, size = (b[e - 4] | (b[e - 3] << 8) | (b[e - 2] << 16) | (b[e - 1] << 24)) >>> 0, out = make ? make(size) : new Uint8Array(size);
       let o = 0, hold = 0, n = 0, last = 0;
-      const bits = (c) => { while (n < c) { hold |= b[p++] << n; n += 8; } const v = hold & ((1 << c) - 1); hold >>>= c; n -= c; return v; };
+      const bits = (c) => { while (n < c) { if (p > e) throw new Error('file mô hình bị thiếu'); hold |= b[p++] << n; n += 8; } const v = hold & ((1 << c) - 1); hold >>>= c; n -= c; return v; };
       const sym = (h) => {
+        if (p > e + 4) throw new Error('file mô hình bị thiếu');
         while (n < 15) { hold |= b[p++] << n; n += 8; }
         const v = h.t[hold & h.mask], l = v & 15;
         if (!l) throw new Error('file mô hình bị hỏng');
@@ -213,6 +358,7 @@
         }
         for (;;) {
           const v = sym(lit);
+          if (o > size) throw new Error('file mô hình bị hỏng');
           if (v < 256) { out[o++] = v; continue; }
           if (v === 256) break;
           let len = LB[v - 257] + bits(LX[v - 257]);
@@ -873,7 +1019,13 @@
     const isHls = (u) => /\.m3u8(\W|$)|mpegurl/i.test(u);
     const errs = [];
     if (/^https?:/.test(src)) {
-      if (!isHls(src)) { try { return await mp4Source(src); } catch (e) { errs.push(e.message); } }
+      if (!isHls(src)) {
+        try { return await mp4Source(src); } catch (e) {
+          errs.push(e.message);
+          // chi doc nhu playlist khi dung la playlist, khong thi se tai ca file video ve vo ich
+          if (e.final || !/^\s*#EXT/.test(new TextDecoder().decode(await fetchBytes(src, [0, 16]).catch(() => new Uint8Array(0))))) throw e;
+        }
+      }
       try {
         const pl = await playlist(src);
         if (pl.live) throw new Error('chưa hỗ trợ phát trực tiếp (live)');
@@ -1187,7 +1339,7 @@
       const face = async (file, range, weight) => {
         // nap tu bo nho (khong qua CSS url) nen trang chan phong la cung khong anh huong
         const ff = new FontFace('DV ' + id, await asset(file + '.woff2', null, FONT_BASE), { unicodeRange: range, weight });
-        await ff.load();
+        try { await ff.load(); } catch (e) { await forget(file + '.woff2', FONT_BASE); throw e; }
         document.fonts.add(ff);
       };
       const set = (tail, weight) => [face(id + tail + '-l', LATIN, weight), face(id + tail + '-v', VIET, weight)];
@@ -1339,7 +1491,7 @@
       this.host = document.createElement('div');
       this.host.dataset.dv = 'subs';
       this.host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483646;pointer-events:none';
-      this.host.attachShadow({ mode: 'open' }).appendChild(this.box.box);
+      sealed(this.host).appendChild(this.box.box);
       const loop = () => { if (!this.alive) return; try { this.draw(); } catch (e) { /* khung sau thu lai */ } requestAnimationFrame(loop); };
       loop();
     }
@@ -1384,7 +1536,7 @@
       this.video = video; this.status = status; this.onend = onend;
       this.alive = true; this.queue = []; this.sending = false; this.srcUrl = video.currentSrc; this.srcObj = video.srcObject;
       this.caps = new Captions(video); this.track = trackFor(video); this.clear(0); this.track.mode = 'hidden';
-      this.run = null; this.runs = new Map(); this.runId = 0; this.gen = 0; this.busy = false; this.lateUntil = 0; this.sl = cfg.src;
+      this.run = null; this.runs = new Map(); this.runId = 0; this.gen = 0; this.busy = false; this.lateUntil = 0; this.sl = this.lang = cfg.src;
     }
     clear(from) {
       const m = this.track.mode;
@@ -1397,6 +1549,8 @@
       if (!this.alive) return;
       this.alive = false;
       if (this.engine) this.engine.stop();
+      if (this.giveBack) this.giveBack();
+      kept = null;
       this.clear(0); this.track.mode = 'disabled'; this.caps.stop();
       this.onend(text || 'Đã dừng.', changed);
     }
@@ -1471,10 +1625,11 @@
       const ready = list.find((t) => baseLang(t.language) === dst && !/^zh/.test(cfg.dst));
       const pick = ready || list.find((t) => baseLang(t.language) === baseLang(cfg.src)) || list[0];
       const old = pick.mode;
+      this.giveBack = () => { this.giveBack = null; try { pick.mode = old; } catch (e) { /* bo qua */ } };   // tra lai phu de cua trang khi ngung dich
       pick.mode = 'hidden';
       for (let i = 0; i < 16 && !(pick.cues && pick.cues.length); i++) await sleep(250);
       if (!this.alive) return true;
-      if (!(pick.cues && pick.cues.length)) { pick.mode = old; return false; }
+      if (!(pick.cues && pick.cues.length)) { this.giveBack(); return false; }
       const seen = new WeakSet();
       this.sl = pick.language ? baseLang(pick.language) : 'auto';
       const tick = () => {
@@ -1496,7 +1651,7 @@
     }
 
     async loadEngine() {
-      const model = modelOf(cfg.src);
+      const model = modelOf(this.lang);
       const mb = (n) => (n / 1048576).toFixed(0);
       const [wasm, relaxed, vad] = await Promise.all([asset('web/tinyasr.wasm'), asset('web/tinyasr-relaxed.wasm').catch(() => null), asset('models/silero_vad.onnx.gz')]);
       const asr = await asset(`models/${model}.tzf.gz`, (n, t) => this.alive && this.status(`Tải mô hình: ${mb(n)}${t ? '/' + mb(t) : ''} MB (chỉ lần đầu)`));
@@ -1568,7 +1723,7 @@
                 const gap = Math.round((c.start - run.end) * RATE);
                 if (gap > 0) { const a = new Float32Array(pcm.length + gap); a.set(pcm, gap); pcm = a; } else if (gap < 0) pcm = pcm.slice(-gap);
               }
-              if (run.fresh) { this.engine.send({ type: 'fstart', lang: cfg.src }); run.fresh = false; }
+              if (run.fresh) { this.engine.send({ type: 'fstart', lang: this.lang }); run.fresh = false; }
               run.end = c.end;
               this.engine.send({ type: 'fpush', id: run.id, pcm });
             }
@@ -1863,7 +2018,7 @@
         h('div.mid', {}, skip(-10, '−10'), this.play, skip(10, '+10')), this.low);
       this.box = h('div.stage', { role: 'dialog', 'aria-label': 'Video toàn màn hình' }, bars);
       this.host = h('div', { css: 'all:initial', 'data-dv': 'stage' });
-      const root = this.host.attachShadow({ mode: 'open' });
+      const root = sealed(this.host);
       try { const s = new CSSStyleSheet(); s.replaceSync(STAGE_CSS); root.adoptedStyleSheets = [s]; } catch (e) { root.appendChild(h('style', { text: STAGE_CSS })); }
       root.appendChild(this.box);
       for (const t of ['click', 'touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick', 'input', 'change']) this.host.addEventListener(t, (e) => e.stopPropagation());
@@ -1991,7 +2146,30 @@
   // ---------------------------------------------------------------- noi cac khung: nut Dich nam o trang chinh, dieu khien ca video trong iframe
   const LINK = 'dich-video-link';
   const isTop = window.self === window.top;
-  const send = (w, m) => { try { w.postMessage({ ...m, type: LINK }, '*'); } catch (e) { /* khung da dong */ } };
+  // Trang web va quang cao cung gui duoc postMessage, nen moi tin deu ky bang khoa nam trong kho cua Userscripts (trang khong doc duoc).
+  // Moi tin co ma khung gui, so thu tu va gio gui de khong dung lai tin cu.
+  const link = {
+    key: '', me: Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2), n: 0, seen: new Map(), at: 0,
+    async load() {   // chi trang chinh tao khoa, iframe cho co khoa roi dung
+      this.at = Date.now();
+      try {
+        let k = await GM.getValue('link', '');
+        if (!/^[0-9a-f]{64}$/.test(k)) { k = ''; if (isTop) { k = randHex(32); await GM.setValue('link', k); } }
+        this.key = k;
+      } catch (e) { /* khong co kho: khong noi cac khung voi nhau */ }
+    },
+    sign(body) { return sha256(this.key + '2' + sha256(this.key + '1' + body)); },
+    pack(m) { const body = JSON.stringify({ ...m, me: this.me, n: ++this.n, at: Date.now() }); return { type: LINK, body, sign: this.sign(body) }; },
+    open(d) {
+      if (!this.key || typeof d.body !== 'string' || d.body.length > 4000) return null;
+      if (this.sign(d.body) !== d.sign) { if (Date.now() - this.at > 3000) this.load(); return null; }   // khoa co the vua duoc tab khac tao lai
+      const m = JSON.parse(d.body);
+      if (Math.abs(Date.now() - m.at) > 10000 || m.n <= (this.seen.get(m.me) || 0)) return null;
+      this.seen.set(m.me, m.n);
+      return m;
+    },
+  };
+  const send = (w, m) => { if (link.key) try { w.postMessage(link.pack(m), '*'); } catch (e) { /* khung da dong */ } };
   // Iframe chua video cung phai duoc ghim kin man hinh, lan luot tu trong ra ngoai
   function pinFrame(open) { if (!isTop) send(window.parent, { cmd: 'pin', open }); }
   let framePin = null, frameFit = null, frameEye = 0;
@@ -2014,7 +2192,10 @@
   function frameGone() { onPin(null, false); }
   class Hub {   // chi o trang chinh: gop video cua trang va cua cac iframe thanh mot
     constructor(local) { this.local = local; this.kids = new Map(); this.onchange = () => {}; this.onmenu = () => {}; local.onchange = () => this.onchange(); local.onmenu = () => this.onmenu(); }
-    hear(source, state) { this.kids.set(source, { ...state, at: Date.now() }); this.onchange(); }
+    hear(source, s, me) {
+      this.kids.set(source, { busy: !!s.busy, text: String(s.text || '').slice(0, 300), has: !!s.has, area: Number(s.area) || 0, playing: !!s.playing, full: !!s.full, me, at: Date.now() });
+      this.onchange();
+    }
     pick() {
       let best = { state: this.local.state(), source: null };
       const rank = (s) => (s.busy ? 1e12 : 0) + (s.has ? 1e9 : 0) + (s.playing ? 1e8 : 0) + Math.min(9e7, s.area);
@@ -2025,9 +2206,9 @@
       return best;
     }
     state() { return this.pick().state; }
-    do(cmd) { const { source } = this.pick(); if (source) send(source, { cmd }); else this.local[cmd](); }
+    do(cmd) { const { source, state } = this.pick(); if (source) send(source, { cmd, to: state.me }); else this.local[cmd](); }
     start() { this.do('start'); } stop() { this.do('stop'); } restart() { this.do('restart'); } full() { this.do('full'); }
-    config() { for (const source of this.kids.keys()) send(source, { cmd: 'config' }); }
+    config() { for (const [source, state] of this.kids) send(source, { cmd: 'config', to: state.me }); }
   }
 
   function bestVideo() {
@@ -2041,7 +2222,7 @@
 
   function buildUI(ctl) {
     const host = h('div', { css: 'all:initial', 'data-dv': 'ui' });
-    const shadow = host.attachShadow({ mode: 'open' });
+    const shadow = sealed(host);
     try { const s = new CSSStyleSheet(); s.replaceSync(CSS); shadow.adoptedStyleSheets = [s]; } catch (e) { /* dung <style> o duoi */ }
     if (!shadow.adoptedStyleSheets || !shadow.adoptedStyleSheets.length) shadow.appendChild(h('style', { text: CSS }));
     const root = h('div.root');
@@ -2049,7 +2230,7 @@
     const sync = [];       // cap nhat cac o dieu khien theo cfg
     let saveTimer = 0;
     const change = (o) => {
-      Object.assign(cfg, o); lookRev++;
+      setCfg(o); lookRev++;
       clearTimeout(saveTimer); saveTimer = setTimeout(async () => { await saveCfg(); if (ctl.config) ctl.config(); }, 250);
       sync.forEach((f) => f()); refresh();
     };
@@ -2289,7 +2470,7 @@
     const iconHint = h('small', { text: 'Ô cuối để lấy ảnh trong máy' });
     const field = (label, key, max, hint) => {
       const t = h('input.text', { type: 'text', maxLength: max, placeholder: hint, 'aria-label': label });
-      t.oninput = () => { if (key === 'icon') { picture = null; cfg.image = ''; } change({ [key]: t.value.trim() }); };
+      t.oninput = () => { if (key === 'icon') picture = null; change({ [key]: t.value.trim(), ...(key === 'icon' ? { image: '' } : {}) }); };
       sync.push(() => { if (shadow.activeElement !== t) t.value = /^svg:/.test(cfg[key]) ? '' : cfg[key]; });
       return row(h('div.line', {}, h('span', { text: label })), t);
     };
@@ -2395,8 +2576,17 @@
       if (v !== 'pill') veil.hidden = false; else if (!veil.hidden) veilTimer = setTimeout(() => { veil.hidden = true; }, 400);
       if (openPalette) { openPalette(false); openPalette = null; }
       place();
-      if (v === 'sheet') { visible = true; looks.start(); fonts.start(); demo.set(null); play(); }
+      if (v === 'sheet') { renew(); visible = true; looks.start(); fonts.start(); demo.set(null); play(); }
     };
+    // tab khac co the vua doi cai dat: lay ve truoc khi hien
+    const renew = async () => {
+      const before = JSON.stringify(cfg), image = cfg.image;
+      await loadCfg();
+      if (JSON.stringify(cfg) === before) return;
+      lookRev++; sync.forEach((f) => f());
+      if (cfg.image !== image) loadPicture(); else refresh();
+    };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) renew(); });
     const refresh = () => {
       const s = ctl.state(), busy = s.busy;
       paint(pill, busy); paint(demoA, false); paint(demoB, true);
@@ -2427,7 +2617,7 @@
         if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
         d.moved = true;
         const [w, k] = room(box);
-        cfg.x = clamp((e.clientX - d.dx - 10) / w); cfg.y = clamp((e.clientY - d.dy - 10) / k);
+        setCfg({ x: clamp((e.clientX - d.dx - 10) / w), y: clamp((e.clientY - d.dy - 10) / k) });
         place();
       });
       const end = () => { if (d && d.moved) { skip = true; saveCfg(); } d = null; };
@@ -2489,22 +2679,27 @@
   }
   const local = new Local();
   let built = false, answered = false;
-  const build = async (ctl) => { if (built) return; built = true; await loadCfg(); buildUI(ctl); };
+  const build = async (ctl) => { if (built) return; built = true; await loadCfg();
+    // bao cho file ket noi biet ban nay chay duoc hay khong, de no quay ve ban truoc khi can
+    try { buildUI(ctl); if (updater && updater.ready) updater.ready(); } catch (e) { console.error('[Dich video]', e); if (updater && updater.fail) updater.fail(e); }
+  };
   const hub = isTop ? new Hub(local) : null;
   window.addEventListener('message', async (e) => {
-    const m = e.data;
-    if (!m || m.type !== LINK || e.source === window || !e.source) return;
+    if (!e.data || e.data.type !== LINK || e.source === window || !e.source) return;
     e.stopImmediatePropagation();
+    const m = link.open(e.data);
+    if (!m) return;
     if (m.cmd === 'pin') return onPin(e.source, !!m.open);   // tu iframe con truc tiep
     if (isTop) {
-      if (m.cmd === 'state' && m.state) { hub.hear(e.source, m.state); send(e.source, { cmd: 'ack' }); build(hub); }
+      if (m.cmd === 'state' && m.state) { hub.hear(e.source, m.state, m.me); send(e.source, { cmd: 'ack', to: m.me }); build(hub); }
       if (m.cmd === 'menu') hub.onmenu();
       return;
     }
-    if (e.source !== window.top) return;
+    if (e.source !== window.top || m.to !== link.me) return;
     if (m.cmd === 'ack') answered = true;
     else if (m.cmd === 'config') { await loadCfg(); lookRev++; } else if (['start', 'stop', 'restart', 'full'].includes(m.cmd)) { await loadCfg(); local[m.cmd](); }
   }, true);
+  link.load();
   if (isTop) {
     const wait = () => { if (document.querySelector('video')) { clearInterval(timer); build(hub); } };
     const timer = setInterval(wait, 1000);
@@ -2515,6 +2710,7 @@
     const tell = () => {
       const state = local.state();
       if (!state.has && !state.busy) return;
+      if (!link.key) link.load();
       send(window.top, { cmd: 'state', state });
       if (!answered && ++asked === 5) build(local);
     };

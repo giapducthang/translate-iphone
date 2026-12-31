@@ -35,6 +35,10 @@ Lần đầu trên mỗi trang web cần tải khoảng 30–40 MB, thêm 27 MB 
 
 ## Nguồn và giấy phép
 
+Ai cũng được dùng, sửa và chia sẻ mã của repo này, **trừ mục đích thương mại**, theo giấy phép [PolyForm Noncommercial 1.0.0](LICENSE).
+
+Các phần của bên khác giữ giấy phép riêng:
+
 - Nhận dạng giọng nói: [tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0)
 - Mô hình dịch trên máy: [Firefox Translations](https://github.com/mozilla/translations) (MPL-2.0), xem [`offline/`](offline/README.md)
 - Phông chữ: Google Fonts (OFL), xem [`fonts/`](fonts/README.md)
