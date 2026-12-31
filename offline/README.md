@@ -1,11 +1,23 @@
 # Bộ dịch chạy trên máy
 
-Các file trong thư mục này **không phải** do repo này viết. Chúng theo giấy phép Mozilla Public License 2.0 (xem `LICENSE`).
-
-| File | Nguồn |
+| Thư mục | Nội dung |
 |---|---|
-| `engine/` | [Bergamot](https://github.com/browsermt/bergamot-translator), bản WebAssembly từ npm `@anylang/bergamot-wasm` 1.0.0. Đã bỏ dòng `export` cuối file JS. |
-| `en-vi/` | Mô hình Anh → Việt v2.0 (base-memory) của [Firefox Translations](https://github.com/mozilla/translations), tải từ bản sao [andatsoft/unifium-models](https://github.com/andatsoft/unifium-models/releases/tag/bergamot-en-vi-v1). |
+| `lite/` | Bộ chạy nhẹ, viết riêng cho repo này. `lite.c` là mã nguồn, `build.sh` biên dịch ra `lite.wasm` (cần `clang` và `lld`). |
+| `en-vi/` | Mô hình Anh → Việt v2.0 (base-memory) của [Firefox Translations](https://github.com/mozilla/translations), giấy phép Mozilla Public License 2.0 (xem `LICENSE`). Tải từ bản sao [andatsoft/unifium-models](https://github.com/andatsoft/unifium-models/releases/tag/bergamot-en-vi-v1). |
+
+## So với bộ chạy gốc của Firefox (Bergamot)
+
+Đo trên 1.012 câu FLORES, Node.js, một luồng:
+
+| | Bergamot | `lite/` |
+|---|---|---|
+| Bộ nhớ WebAssembly | 521 MB | 40 MB |
+| Thời gian mỗi câu | 90 ms | 41 ms |
+| BLEU | 42,68 | 42,64 |
+| Kích thước bộ chạy | 5,2 MB | 26 KB |
+
+`lite/` đọc trọng số 8-bit trực tiếp từ file mô hình thay vì sao chép ra nhiều bản. Nó dùng được cho các mô hình khác của
+Firefox có cùng kiến trúc (transformer, giải mã SSRU, từ điển chung cho hai ngôn ngữ).
 
 SHA-256 trước khi nén gzip, khớp với bản sao độc lập [VideoSubtitles-translation-models](https://github.com/slaviboy/VideoSubtitles-translation-models/releases/tag/firefox-bergamot-vi-v1):
 
