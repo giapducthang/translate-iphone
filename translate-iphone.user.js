@@ -2,7 +2,7 @@
 // @name         Translate iPhone
 // @namespace    https://github.com/giapducthang/translate-iphone
 // @description  Ket noi voi repo GitHub: tu tai, tu cap nhat va chay script dich video (main.js)
-// @version      1.1.0
+// @version      0.1.0
 // @match        *://*/*
 // @run-at       document-start
 // @inject-into  content
@@ -29,10 +29,12 @@
   const END = '// end of main.js';   // dong cuoi cua main.js: thieu dong nay nghia la tai chua het
   const top = window.self === window.top;
 
+  // Tien to rieng: bo qua ban 0.6.x da luu truoc khi danh so lai tu 0.1.0
+  const KEEP = 'tag:';
   const read = async (key) => {
-    try { return JSON.parse((await GM.getValue(key, 'null')) || 'null'); } catch (e) { return null; }
+    try { return JSON.parse((await GM.getValue(KEEP + key, 'null')) || 'null'); } catch (e) { return null; }
   };
-  const write = (key, value) => GM.setValue(key, JSON.stringify(value));
+  const write = (key, value) => GM.setValue(KEEP + key, JSON.stringify(value));
 
   function request(url) {
     return new Promise((ok, no) => {
@@ -64,7 +66,7 @@
       const m = /^v?(\d+(?:\.\d+)*)$/i.exec(name);
       if (m && (!best || newer(m[1], best.version))) best = { name, version: m[1] };
     }
-    if (!best) throw new Error('repo chưa có tag phiên bản nào (ví dụ v1.0.0)');
+    if (!best) throw new Error('repo chưa có tag phiên bản nào (ví dụ v0.1.0)');
     return best;
   }
   const newer = (a, b) => {   // a > b ?
@@ -88,7 +90,7 @@
 
   let current = await read('main');
   const loader = {
-    version: '1.1.0',
+    version: '0.1.0',
     running: null,   // phien ban dang chay tren trang nay
     // force: nguoi dung tu bam kiem tra. Tra ve {updated, version}
     async check(force) {
