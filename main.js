@@ -40,7 +40,7 @@
   const LOOK = { icon: 'svg:translate', image: '', label: 'Dịch', color: '#ffd84a', active: '#6be675', size: 48, alpha: 1, shape: 'round', ring: true };
   const SUBS = { subColor: '#ffffff', subNow: '#ffd84a', subOrig: '#c9d8ff', subBg: '#000000', subBgA: 0.62, subEdge: 'none', subRadius: 10,
     subSize: 17, subWeight: 600, subFont: 'system', subMode: 'fill', subPos: 0, subWidth: 94 };
-  const cfg = { src: 'en', dst: 'vi', dual: false, full: true, x: 0.04, y: 0.8, ...LOOK, ...SUBS };   // x, y: vi tri nut (0..1)
+  const cfg = { src: 'en', dst: 'vi', dual: false, full: true, via: 'google', x: 0.04, y: 0.8, ...LOOK, ...SUBS };   // x, y: vi tri nut (0..1)
   let lookRev = 0;   // tang moi khi doi giao dien, de phu de ve lai
   const hasGM = typeof GM !== 'undefined' && GM;
   async function loadCfg() {
@@ -104,8 +104,8 @@
   };
 
   // File cua tinyasr: giu trong Cache Storage cua trang de lan sau khong tai lai
-  async function asset(path, onProgress) {
-    const url = BASE + path;
+  async function asset(path, onProgress, base) {
+    const url = (base || BASE) + path;
     let cache = null;
     try { cache = await caches.open('dich-video-tinyasr'); } catch (e) { /* khong co cache */ }
     let raw = null;
@@ -145,8 +145,7 @@
   }
 
   // ---------------------------------------------------------------- nhan dang (chay trong Worker, hoac ngay tren trang)
-  function engineMain(port) {
-    let x, M = 0, F = 0;
+  function gzipKit() {
     // Tu giai nen gzip: DecompressionStream cua Safari bao "Invalid type should be ArrayBuffer" khi goi tu extension
     const LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
     const LX = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
@@ -222,6 +221,11 @@
       if (o !== out.length) throw new Error('file mô hình bị thiếu');
       return out;
     };
+    return gunzip;
+  }
+  function engineMain(port) {
+    let x, M = 0, F = 0;
+    const gunzip = gzipKit();
     const mem = () => new Uint8Array(x.memory.buffer);
     const put = (b) => { const p = x.tinyasr_alloc(b.length); mem().set(b, p); return [p, b.length]; };
     const free = (a) => x.tinyasr_dealloc(a[0], a[1]);
@@ -274,7 +278,7 @@
 
   async function startEngine(onmsg) {
     try {
-      const src = `(${engineMain})({ post: (m) => postMessage(m), on: (f) => { onmessage = (e) => f(e.data); } })`;
+      const src = `${gzipKit}\n(${engineMain})({ post: (m) => postMessage(m), on: (f) => { onmessage = (e) => f(e.data); } })`;
       const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
       const w = new Worker(url);
       await new Promise((ok, no) => {
@@ -909,13 +913,132 @@
     try { r = (await get(url, 'text')).body; } catch (e) { await sleep(1500); r = (await get(url, 'text')).body; }
     return (JSON.parse(r)[0] || []).map((s) => s[0] || '').join('').split('\n').map((s) => s.trim());
   }
-  async function translate(lines, sl, tl) {
-    if (baseLang(sl) === baseLang(tl) && !/^zh/.test(tl)) return lines;
+  async function viaGoogle(lines, sl, tl) {
     const out = await googleTranslate(lines, sl, tl);
     if (out.length === lines.length) return out;
     const one = [];
     for (const l of lines) one.push((await googleTranslate([l], sl, tl)).join(' '));
     return one;
+  }
+
+  // ---------------------------------------------------------------- dich ngay tren may (Bergamot, bo dich offline cua Firefox)
+  // File nam trong thu muc offline/ cua repo, ghim theo ma commit. Ton khoang 450 MB RAM nen chi nap khi can va giai phong khi nghi.
+  const OFFLINE_BASE = 'https://raw.githubusercontent.com/giapducthang/translate-iphone/9f9f492cea5945e4dee846d1528830a918981d06/offline/';
+  const OFFLINE_PAIRS = { 'en>vi': { dir: 'en-vi/', mb: 28 } };
+  const offlinePair = (sl, tl) => OFFLINE_PAIRS[baseLang(sl) + '>' + baseLang(tl)];
+  // chay trong Worker, hoac ngay trong khung neu trang cam Worker
+  function offlineMain(port, create) {
+    const gunzip = gzipKit();
+    let m, model, service;
+    port.on(async (d) => {
+      try {
+        if (d.type === 'init') {
+          m = await create({ wasmBinary: gunzip(d.wasm), print() {}, printErr() {} });
+          const load = (raw, align) => {
+            const b = gunzip(raw), x = new m.AlignedMemory(b.length, align);
+            x.getByteArrayView().set(new Int8Array(b.buffer, b.byteOffset, b.length));
+            return x;
+          };
+          const vocabs = new m.AlignedMemoryList();
+          vocabs.push_back(load(d.vocab, 64));
+          const cfg = ['beam-size: 1', 'normalize: 1.0', 'word-penalty: 0', 'cpu-threads: 0', 'gemm-precision: int8shiftAlphaAll', 'skip-cost: true', 'alignment: soft', 'quiet: true',
+            'quiet-translation: true', 'max-length-break: 128', 'mini-batch-words: 1024', 'workspace: 24', 'max-length-factor: 2.0', ''].join('\n');
+          model = new m.TranslationModel(cfg, load(d.model, 256), load(d.lex, 64), vocabs, null);
+          service = new m.BlockingService({ cacheSize: 0 });
+          port.post({ type: 'ready' });
+        } else if (d.type === 'lines') {
+          const out = [];
+          for (const line of d.lines) {
+            const input = new m.VectorString(), opt = new m.VectorResponseOptions();
+            input.push_back(line); opt.push_back({ alignment: false, html: false, qualityScores: false });
+            const r = service.translate(model, input, opt);
+            out.push(r.get(0).getTranslatedText().trim());
+            r.delete(); input.delete(); opt.delete();
+            await new Promise((ok) => setTimeout(ok, 0));   // nhuong cho trang neu dang chay chung luong
+          }
+          port.post({ type: 'done', id: d.id, out });
+        }
+      } catch (e) { port.post({ type: 'error', id: d.id, text: String((e && e.message) || e) }); }
+    });
+    port.post({ type: 'hello' });
+  }
+  const CRASH = 'dich-video-tren-may';   // con dau nay khi mo lai trang nghia la trang bi iPhone tai lai giua chung
+  const offline = {
+    note: '', box: null, loading: null, idle: 0,
+    // tra ve ham dich (lines) => Promise<lines>
+    get() {
+      clearTimeout(this.idle);
+      if (this.box) return Promise.resolve(this.box);
+      if (!this.loading) this.loading = this.load().then((b) => { this.box = b; this.loading = null; this.note = ''; return b; }, (e) => { this.loading = null; this.note = ''; throw e; });
+      return this.loading;
+    },
+    async load() {
+      const dir = OFFLINE_PAIRS['en>vi'].dir, mb = (n) => (n / 1048576).toFixed(0);
+      this.note = 'đang chuẩn bị bộ dịch trên máy';
+      const [js, wasm, lex, vocab] = await Promise.all(['engine/bergamot.js', 'engine/bergamot.wasm.gz', dir + 'lex.bin.gz', dir + 'vocab.spm.gz'].map((f) => asset(f, null, OFFLINE_BASE)));
+      const model = await asset(dir + 'model.bin.gz', (n, t) => { this.note = `tải bộ dịch trên máy: ${mb(n)}${t ? '/' + mb(t) : ''} MB (chỉ lần đầu)`; }, OFFLINE_BASE);
+      this.note = 'đang nạp bộ dịch trên máy';
+      const engine = new TextDecoder().decode(js);
+      try { sessionStorage.setItem(CRASH, '1'); } catch (e) { /* bo qua */ }
+      const open = (make) => new Promise((ok, no) => {
+        const jobs = new Map();
+        let n = 0, up = false;
+        const t = setTimeout(() => no(new Error('bộ dịch trên máy khởi động quá lâu')), 60000);
+        const link = make((d) => {
+          if (d.type === 'ready') {
+            up = true; clearTimeout(t);
+            ok({
+              stop: link.stop,
+              run: (lines) => new Promise((good, bad) => { jobs.set(++n, [good, bad]); link.send({ type: 'lines', id: n, lines }); }),
+            });
+          } else if (d.type === 'done') { jobs.get(d.id)[0](d.out); jobs.delete(d.id); } else if (d.type === 'error') {
+            if (!up) { clearTimeout(t); link.stop(); no(new Error(d.text)); } else for (const [k, j] of jobs) { j[1](new Error(d.text)); jobs.delete(k); }
+          }
+        });
+        // moi lan thu dung ban sao rieng, vi lan thu truoc co the da lay mat bo dem
+        link.send({ type: 'init', wasm: wasm.slice(0), model: model.slice(0), lex: lex.slice(0), vocab: vocab.slice(0) });
+      });
+      const body = `${engine}\n${gzipKit}\n${offlineMain}\n`;
+      try {
+        return await open((on) => {
+          const url = URL.createObjectURL(new Blob([body + 'offlineMain({ post: (m) => postMessage(m), on: (f) => { onmessage = (e) => f(e.data); } }, createBergamotModule);'], { type: 'text/javascript' }));
+          const w = new Worker(url);
+          w.onmessage = (e) => on(e.data);
+          w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); on({ type: 'error', text: e.message || 'trang cấm Worker' }); };
+          return { send: (m) => w.postMessage(m, m.type === 'init' ? [m.wasm, m.model, m.lex, m.vocab] : []), stop: () => w.terminate() };
+        });
+      } catch (e) {
+        return open((on) => {
+          let handler = null, dead = false;
+          const port = { post: (m) => { if (!dead) setTimeout(() => dead || on(m), 0); }, on: (f) => { handler = f; } };
+          new Function('port', body + 'offlineMain(port, createBergamotModule);')(port);
+          return { send: (m) => setTimeout(() => dead || handler(m), 0), stop: () => { dead = true; handler = () => {}; } };
+        });
+      }
+    },
+    release(ms) {   // ngung dich mot luc thi tra lai bo nho
+      clearTimeout(this.idle);
+      this.idle = setTimeout(() => { if (this.box) this.box.stop(); this.box = null; offline.calm(); }, ms);
+    },
+    calm() { try { sessionStorage.removeItem(CRASH); } catch (e) { /* bo qua */ } },
+    crashed() { try { return !!sessionStorage.getItem(CRASH); } catch (e) { return false; } },
+  };
+  const ranOut = offline.crashed();
+  offline.calm();
+  window.addEventListener('pagehide', () => offline.calm());
+
+  const ONLY_VI = 'dịch trên máy hiện chỉ có Anh → Việt. Hãy đổi ngôn ngữ, hoặc chọn Google trong Cài đặt';
+  let blockedUntil = 0;   // Google vua tu choi: tam dung goi, dung bo dich tren may
+  async function translate(lines, sl, tl) {
+    if (baseLang(sl) === baseLang(tl) && !/^zh/.test(tl)) return lines;
+    const local = async () => (await offline.get()).run(lines), can = offlinePair(sl === 'auto' ? cfg.src : sl, tl);
+    if (cfg.via === 'device') { if (!can) throw new Error(ONLY_VI); return local(); }
+    if (cfg.via === 'auto' && can && Date.now() < blockedUntil) return local();
+    try { return await viaGoogle(lines, sl, tl); } catch (e) {
+      if (cfg.via !== 'auto' || !can) throw e;
+      blockedUntil = Date.now() + 5 * 60000;
+      return local();
+    }
   }
 
   // ---------------------------------------------------------------- tu -> cau phu de
@@ -1106,6 +1229,7 @@
     fail(e) { console.error('[Dich video]', e); this.stop('Lỗi: ' + ((e && e.message) || e)); }
 
     // items: {text, start, end, gen}
+    extra() { return (offline.note ? ' · ' + offline.note : '') + (this.trErr || ''); }
     push(items) { this.queue.push(...items); if (!this.sending) this.flush(); }
     async flush() {
       this.sending = true;
@@ -1151,6 +1275,14 @@
         }
         if (!this.alive) return;
         if (!src) throw new Error(why || 'không lấy được âm thanh');
+        if (cfg.via === 'device') {
+          if (!offlinePair(cfg.src, cfg.dst) && baseLang(cfg.src) !== baseLang(cfg.dst)) throw new Error(ONLY_VI);
+          if (offlinePair(cfg.src, cfg.dst)) {
+            const show = setInterval(() => { if (this.alive && offline.note) this.status(offline.note[0].toUpperCase() + offline.note.slice(1)); }, 300);
+            try { await offline.get(); } finally { clearInterval(show); }
+            if (!this.alive) return;
+          }
+        }
         await this.loadEngine();
         if (!this.alive) return;
         this.status('Đang nghe đoạn đầu…');
@@ -1182,7 +1314,7 @@
           if (text) items.push({ text, start: c.startTime, end: c.endTime });
         }
         if (items.length) this.push(items);
-        this.status((ready ? 'Dùng phụ đề có sẵn' : 'Đang dịch phụ đề có sẵn') + (this.trErr || ''));
+        this.status((ready ? 'Dùng phụ đề có sẵn' : 'Đang dịch phụ đề có sẵn') + this.extra());
         setTimeout(tick, 700);
       };
       tick();
@@ -1273,7 +1405,7 @@
           }
         }
         const got = this.run ? Math.max(0, Math.round(this.run.end - t)) : 0;
-        this.status((waits > 20 && !got ? `${src.name}: đang chờ trang tải thêm video` : `${src.name}: đã nghe trước ${got} giây`) + (this.trErr || ''));
+        this.status((waits > 20 && !got ? `${src.name}: đang chờ trang tải thêm video` : `${src.name}: đã nghe trước ${got} giây`) + this.extra());
         await sleep(300);
       }
     }
@@ -1579,7 +1711,9 @@
   // ---------------------------------------------------------------- phien dich trong khung nay (trang chinh hoac iframe)
   const HINT = 'Phát video rồi bấm Bắt đầu dịch.';
   class Local {
-    constructor() { this.job = null; this.follow = 0; this.text = HINT; this.onchange = () => {}; this.onmenu = () => {}; this.watch(); }
+    constructor() { this.job = null; this.follow = 0;
+      this.text = ranOut ? 'Lần trước trang tự tải lại khi đang dịch trên máy, có thể do iPhone thiếu bộ nhớ. Nếu lặp lại, hãy chọn Google trong Cài đặt.' : HINT;
+      this.onchange = () => {}; this.onmenu = () => {}; this.watch(); }
     get busy() { return !!this.job || this.follow > 0; }
     state() {
       const v = (this.job && this.job.video) || bestVideo(), r = v ? v.getBoundingClientRect() : null;
@@ -1588,11 +1722,11 @@
     say(text) { this.text = text; this.onchange(); }
     begin(v) {
       this.job = new Job(v, (s) => this.say(s), (s, changed) => {
-        this.job = null;
+        this.job = null; offline.release(changed ? 60000 : 3000);
         if (changed) { this.follow = 30; setTimeout(() => this.chase(), 1200); }
         this.say(s);
       });
-      this.onchange(); this.job.start();
+      clearTimeout(offline.idle); this.onchange(); this.job.start();
     }
     // het quang cao / sang video ke tiep / doi ngon ngu: tu dich tiep
     chase() {
@@ -1609,7 +1743,7 @@
       this.begin(v);
     }
     stop() { if (this.follow) { this.follow = 0; this.say('Đã dừng dịch.'); } else if (this.job) this.job.stop('Đã dừng dịch.'); }
-    restart() { if (this.job) this.job.stop('Đang đổi ngôn ngữ…', true); }
+    restart() { if (this.job) this.job.stop('Đang áp dụng thay đổi…', true); }
     full(video) {
       if (stage) return stage.close();
       const v = video || (this.job && this.job.video) || bestVideo();
@@ -1773,7 +1907,7 @@
     const say = (text) => {
       note.textContent = text;
       note.classList.toggle('bad', /^Lỗi|chưa dịch được/.test(text));
-      const m = /Tải mô hình: (\d+)\/(\d+)/.exec(text);
+      const m = /[Tt]ải (?:mô hình|bộ dịch trên máy): (\d+)\/(\d+)/.exec(text);
       load.hidden = !m;
       if (m) fill.style.width = Math.min(100, 100 * m[1] / m[2]) + '%';
       if (view === 'card') place();
@@ -1924,7 +2058,19 @@
       if (keys === LOOK) picture = null;
       change({ ...keys });
     } });
+    const viaHint = h('small'), viaRow = seg('Nơi dịch', 'via', [['google', 'Google'], ['device', 'Trên máy'], ['auto', 'Tự động']]);
+    viaRow.firstChild.firstChild.appendChild(viaHint);
+    let viaNow = null;
+    sync.push(() => {
+      const miss = cfg.via !== 'google' && !offlinePair(cfg.src, cfg.dst);
+      viaHint.textContent = { google: 'Tự nhiên nhất, chữ được gửi tới Google', device: 'Không gửi gì đi, tải 28 MB, tốn nhiều bộ nhớ', auto: 'Dùng Google, bị từ chối thì dịch trên máy' }[cfg.via] +
+        (miss ? '. Dịch trên máy hiện chỉ có Anh → Việt' : '');
+      viaHint.style.color = miss ? 'var(--loi)' : '';
+      if (viaNow !== null && viaNow !== cfg.via) setTimeout(() => ctl.restart(), 400);
+      viaNow = cfg.via;
+    });
     pages.more = h('div', {}, h('h3', { text: 'Ngôn ngữ' }), h('div', { css: 'padding:8px 0 4px' }, langs()),
+      h('h3', { text: 'Cách dịch' }), viaRow,
       h('h3', { text: 'Toàn màn hình' }),
       toggle('Dùng màn hình riêng khi đang dịch', 'Để phụ đề và màu chữ vẫn hiện trên video', 'full'),
       h('h3', { text: 'Cập nhật' }),
@@ -1933,7 +2079,7 @@
       actionRow('Phụ đề', 'Trả màu, cỡ và vị trí về ban đầu', resetBtn(SUBS)),
       actionRow('Nút nổi', 'Trả icon, màu và kích thước về ban đầu', resetBtn(LOOK)),
       h('h3', { text: 'Dữ liệu' }),
-      row(h('small', { css: 'display:block;font-size:14px;color:var(--mo)', text: 'Giọng nói được nhận dạng ngay trên iPhone. Chỉ phần chữ được gửi tới Google Dịch. Tắt màn hình riêng thì khi phóng to, iPhone tự quyết định cách hiện phụ đề.' })));
+      row(h('small', { css: 'display:block;font-size:14px;color:var(--mo)', text: 'Giọng nói được nhận dạng ngay trên iPhone. Phần chữ được gửi tới Google Dịch, trừ khi bạn chọn dịch Trên máy. Tắt màn hình riêng thì khi phóng to, iPhone tự quyết định cách hiện phụ đề.' })));
 
     const tabs = h('div.tabs', { role: 'tablist' });
     const turn = (k) => {
