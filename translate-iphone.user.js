@@ -2,7 +2,7 @@
 // @name         Dich Video iPhone
 // @namespace    https://github.com/giapducthang/translate-iphone
 // @description  Ket noi voi repo GitHub: tu tai, tu cap nhat va chay script dich video (main.js)
-// @version      0.5.1
+// @version      0.5.2
 // @match        *://*/*
 // @run-at       document-start
 // @inject-into  content
