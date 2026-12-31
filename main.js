@@ -1321,6 +1321,7 @@
     .busy svg path:nth-child(2n) { animation-delay:-.35s; } .busy svg path:nth-child(3n) { animation-delay:-.7s; }
     @keyframes nhip { 0%,100% { transform:scaleY(1); } 50% { transform:scaleY(.45); } }
 
+    .veil { position:absolute; inset:0; pointer-events:auto; }
     .card { position:absolute; pointer-events:auto; width:min(332px, calc(100% - 16px)); background:var(--rap); border-radius:26px; padding:6px 16px 16px; box-shadow:0 0 0 1px var(--vien), 0 18px 48px rgba(16,6,28,.5); transform-origin:var(--ox,50%) var(--oy,100%); animation:mo .2s cubic-bezier(.2,.9,.3,1.1); }
     @keyframes mo { from { opacity:0; transform:scale(.9); } }
     .bar { display:flex; align-items:center; min-height:52px; touch-action:none; }
@@ -1697,6 +1698,8 @@
       view = v;
       pill.style.display = v === 'pill' ? '' : 'none'; card.hidden = v !== 'card'; sheet.hidden = v !== 'sheet';
       sheet.style.transform = '';
+      clearTimeout(veilTimer);
+      if (v !== 'pill') veil.hidden = false; else if (!veil.hidden) veilTimer = setTimeout(() => { veil.hidden = true; }, 400);
       if (openPalette) { openPalette(false); openPalette = null; }
       place();
       if (v === 'sheet') { demo.set(null); play(); }
@@ -1742,6 +1745,18 @@
     window.addEventListener('resize', place);
     if (window.visualViewport) window.visualViewport.addEventListener('resize', place);
 
+    // Cham ra ngoai: thu gon ngay luc dat ngon tay. Tam chan trong suot o lai them mot chut de cu cham do
+    // khong lot xuong trang (vi du lam dung video).
+    const veil = h('div.veil', { 'data-id': 'veil', hidden: true });
+    let veilTimer = 0;
+    veil.addEventListener('pointerdown', () => {
+      if (view === 'pill') return;
+      if (shadow.activeElement) shadow.activeElement.blur();
+      show('pill');
+    });
+    veil.addEventListener('click', (e) => { e.preventDefault(); if (view === 'pill') { clearTimeout(veilTimer); veil.hidden = true; } });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && view !== 'pill') show('pill'); });
+
     // ------------------------------ dieu khien phien dich
     const begin = (v) => {
       job = new Job(v, say, (s, changed) => {
@@ -1768,7 +1783,7 @@
       begin(v);
     };
     for (const t of ['click', 'touchstart', 'touchend', 'pointerdown', 'pointerup', 'keydown', 'keyup', 'keypress', 'input', 'change']) host.addEventListener(t, (e) => e.stopPropagation());
-    root.append(pill, card, sheet);
+    root.append(veil, pill, card, sheet);
     document.documentElement.appendChild(host);
     sync.forEach((f) => f());
     show('pill'); refresh(); loadPicture();
