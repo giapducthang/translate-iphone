@@ -1,0 +1,33 @@
+name: Báo lỗi
+description: Script không dịch được, hiện sai hoặc làm hỏng trang
+labels: [bug]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Trang web bị lỗi
+      description: Dán địa chỉ trang. Bỏ thông tin riêng tư nếu có.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Chuyện gì xảy ra?
+      description: Bạn đã bấm gì, và dòng chữ trong bảng Dịch ghi gì? Có ảnh chụp màn hình càng tốt.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Phiên bản script
+      description: Xem trong Cài đặt → Chung của nút Dịch.
+      placeholder: "0.5.1"
+    validations:
+      required: true
+  - type: input
+    id: ios
+    attributes:
+      label: iPhone và phiên bản iOS
+      placeholder: iPhone 15, iOS 26.1
+    validations:
+      required: true

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Báo lỗ hổng bảo mật
+    url: https://github.com/giapducthang/translate-iphone/security/policy
+    about: Đừng nêu chi tiết trong issue công khai. Xem cách báo riêng ở đây.
