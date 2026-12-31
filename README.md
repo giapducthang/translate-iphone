@@ -35,7 +35,14 @@ Khi video chạy toàn màn hình bằng trình phát của iPhone, phụ đề 
    - Trên web: **Releases** → **Draft a new release** → **Choose a tag**, gõ ví dụ `v0.1.1`, chọn **Create new tag**, rồi **Publish release**.
    - Bằng lệnh: `git tag v0.1.1 && git push origin v0.1.1`
 
-Quy tắc:
+Cách đánh số:
+
+| Loại | Cách tăng | Ví dụ |
+|---|---|---|
+| Cập nhật lớn (tính năng, giao diện mới) | Tăng số giữa, số cuối về 0 | `v0.1.0` → `v0.2.0` |
+| Sửa lỗi của bản đó | Tăng số cuối | `v0.2.0` → `v0.2.1` |
+
+Lưu ý khi đặt tag:
 
 - Tag phải có dạng `v0.1.0` hoặc `0.1.0`. Tag khác, như `v0.2.0-beta`, được bỏ qua, nên có thể dùng để đánh dấu bản nháp.
 - Đừng dời tag cũ sang mã mới: iPhone đã có số đó sẽ không tải lại. Hãy tạo số mới.
