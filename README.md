@@ -26,7 +26,15 @@ Giọng nói được nhận dạng ngay trên máy, sau đó phần chữ đư�
    - **Chung:** ngôn ngữ, cập nhật, đặt lại mặc định.
 3. Giữ và kéo nút **Dịch** để đổi chỗ.
 
-Khi video chạy toàn màn hình bằng trình phát của iPhone, phụ đề hiện theo kiểu riêng của máy, không theo màu đã chọn.
+### Toàn màn hình
+
+iPhone không cho chữ của trang web hiện trên trình phát toàn màn hình của máy. Vì vậy khi đang dịch, bấm toàn màn hình
+sẽ mở **màn hình riêng** của script: video kín trang, có phụ đề màu, nút phát, tua và xoay ngang.
+Thanh địa chỉ của Safari vẫn còn. Muốn dùng trình phát gốc của iPhone thì tắt ở **Cài đặt → Chung → Toàn màn hình**.
+
+### Video nằm trong khung nhúng
+
+Nút **Dịch** luôn ở trang chính và điều khiển được video trong khung nhúng (iframe).
 
 ## Phát hành bản mới
 
