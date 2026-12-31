@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Dich Video iPhone
+// @name         Translate Video iPhone
 // @namespace    https://github.com/giapducthang/translate-iphone
-// @description  Ket noi voi repo GitHub: tu tai, tu cap nhat va chay script dich video (main.js)
-// @version      0.5.2
+// @description  On-device speech recognition and translated subtitles for videos in Safari on iPhone
+// @version      0.6.0
 // @match        *://*/*
 // @run-at       document-start
 // @inject-into  content
@@ -151,15 +151,11 @@
   if (!current) return first();
 
   if (top) {
-    let rounds = 0, told = false;
-    const sweep = setInterval(() => {
-      if (++rounds > 60) clearInterval(sweep);
-      const uis = [...document.documentElement.children].filter((e) => e.shadowRoot && /Tiếng trong video/.test(e.shadowRoot.textContent));
-      for (const e of uis) {
-        if (e.shadowRoot.textContent.includes(`Phiên bản ${loader.running} `) || /Đang kiểm tra|Đã tải bản|Đang là bản|Lỗi:|bị lỗi/.test(e.shadowRoot.textContent)) continue;
-        e.remove();
-        if (!told) { told = true; toast('Còn script dịch cũ. Hãy tắt "Translate iPhone" trong Userscripts, chỉ để lại "Dich Video iPhone".', 9000); }
-      }
+    let rounds = 0;
+    const twins = setInterval(() => {
+      const two = document.querySelectorAll('[data-dv="ui"]').length > 1 || (window.__translateVideoIPhone && window.__translateVideoIPhone !== loader);
+      if (two) toast('Đang bật hai script dịch. Trong Userscripts, hãy xoá "Dich Video iPhone" và chỉ giữ "Translate Video iPhone".', 9000);
+      if (two || ++rounds > 30) clearInterval(twins);
     }, 1000);
   }
 

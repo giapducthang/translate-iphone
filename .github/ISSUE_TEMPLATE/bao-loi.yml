@@ -21,7 +21,7 @@ body:
     attributes:
       label: Phiên bản script
       description: Xem trong Cài đặt → Chung của nút Dịch.
-      placeholder: "0.5.2"
+      placeholder: "0.6.0"
     validations:
       required: true
   - type: input

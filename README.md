@@ -6,7 +6,7 @@ Chạy bằng app miễn phí [Userscripts](https://apps.apple.com/app/userscrip
 *On-device speech recognition and translated subtitles for videos in Safari on iPhone. The interface is in Vietnamese.*
 
 - Dịch được video chưa có phụ đề, kể cả YouTube và video nhúng trong trang khác
-- Dịch bằng Google hoặc dịch ngay trên máy (Anh → Việt)
+- Dịch bằng Google hoặc dịch ngay trên máy (Anh → Việt, tiếng khác tự dùng Google)
 - Phụ đề đổi màu theo lời đang nói, nhiều kiểu dựng sẵn và phông chữ, lưu được kiểu riêng
 - Xem toàn màn hình vẫn có phụ đề
 - Tự cập nhật từ repo này
@@ -15,7 +15,7 @@ Chạy bằng app miễn phí [Userscripts](https://apps.apple.com/app/userscrip
 
 1. Cài app Userscripts, chọn thư mục lưu script, rồi bật app trong **Cài đặt → Ứng dụng → Safari → Tiện ích mở rộng** và cho phép mọi trang web.
 2. Mở [translate-iphone.user.js](https://raw.githubusercontent.com/giapducthang/translate-iphone/main/translate-iphone.user.js) trong Safari.
-3. Chạm nút menu cạnh thanh địa chỉ → **Userscripts** → **Install**.
+3. Chạm nút menu cạnh thanh địa chỉ → **Userscripts** → **Install**. Script có tên **Translate Video iPhone**.
 4. Mở một trang bất kỳ, chờ dòng "Đã kết nối GitHub", rồi tải lại trang.
 
 ## Cách dùng
@@ -33,7 +33,7 @@ Lần đầu trên mỗi trang web cần tải khoảng 30–40 MB, thêm 27 MB 
 
 ## Dữ liệu và bảo mật
 
-- Âm thanh không rời khỏi máy. Lời thoại dạng chữ được gửi tới Google Dịch, trừ khi chọn dịch **Trên máy**.
+- Âm thanh không rời khỏi máy. Lời thoại dạng chữ được gửi tới Google Dịch, trừ khi dịch Anh → Việt với lựa chọn **Trên máy**.
 - Script chạy trên mọi trang bạn mở trong Safari và tự cập nhật từ repo này. Cài nó nghĩa là bạn tin chủ repo. Muốn tự kiểm soát, hãy fork rồi cài từ bản fork, cách làm có trong [CONTRIBUTING.md](CONTRIBUTING.md).
 - Phát hiện lỗ hổng? Xem [SECURITY.md](SECURITY.md).
 

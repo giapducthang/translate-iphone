@@ -12,6 +12,10 @@
   'use strict';
 
   const updater = typeof LOADER !== 'undefined' ? LOADER : null;   // do translate-iphone.user.js truyen vao
+  // Hai file ket noi cung bat (vi du cai lai sau khi doi ten): chi ban chay truoc hoat dong
+  const owner = updater || {};
+  if (window.__translateVideoIPhone && window.__translateVideoIPhone !== owner) return;
+  window.__translateVideoIPhone = owner;
   const BASE = 'https://raw.githubusercontent.com/dkaraush/tinyasr/c2e03f26442ab2e4b9e14c3919a85eede2f86d84/';
   const RATE = 16000;
   const AHEAD = 60;       // nhan dang truoc bao nhieu giay
@@ -1261,12 +1265,11 @@
   offline.calm();
   window.addEventListener('pagehide', () => offline.calm());
 
-  const ONLY_VI = 'dịch trên máy hiện chỉ có Anh → Việt. Hãy đổi ngôn ngữ, hoặc chọn Google trong Cài đặt';
   let blockedUntil = 0;   // Google vua tu choi: tam dung goi, dung bo dich tren may
   async function translate(lines, sl, tl) {
     if (baseLang(sl) === baseLang(tl) && !/^zh/.test(tl)) return lines;
     const local = async () => (await offline.get()).run(lines), can = offlinePair(sl === 'auto' ? cfg.src : sl, tl);
-    if (cfg.via === 'device') { if (!can) throw new Error(ONLY_VI); return local(); }
+    if (cfg.via === 'device' && can) return local();   // cap ngon ngu chua co tren may thi dung Google
     if (cfg.via === 'auto' && can && Date.now() < blockedUntil) return local();
     try { return await viaGoogle(lines, sl, tl); } catch (e) {
       if (cfg.via !== 'auto' || !can) throw e;
@@ -1603,13 +1606,10 @@
         }
         if (!this.alive) return;
         if (!src) throw new Error(why || 'không lấy được âm thanh');
-        if (cfg.via === 'device') {
-          if (!offlinePair(cfg.src, cfg.dst) && baseLang(cfg.src) !== baseLang(cfg.dst)) throw new Error(ONLY_VI);
-          if (offlinePair(cfg.src, cfg.dst)) {
-            const show = setInterval(() => { if (this.alive && offline.note) this.status(offline.note[0].toUpperCase() + offline.note.slice(1)); }, 300);
-            try { await offline.get(); } finally { clearInterval(show); }
-            if (!this.alive) return;
-          }
+        if (cfg.via === 'device' && offlinePair(cfg.src, cfg.dst)) {
+          const show = setInterval(() => { if (this.alive && offline.note) this.status(offline.note[0].toUpperCase() + offline.note.slice(1)); }, 300);
+          try { await offline.get(); } finally { clearInterval(show); }
+          if (!this.alive) return;
         }
         await this.loadEngine();
         if (!this.alive) return;
@@ -2512,10 +2512,12 @@
     viaRow.firstChild.firstChild.appendChild(viaHint);
     let viaNow = null;
     sync.push(() => {
-      const miss = cfg.via !== 'google' && !offlinePair(cfg.src, cfg.dst);
-      viaHint.textContent = { google: 'Tự nhiên nhất, chữ được gửi tới Google', device: 'Không gửi gì đi, lần đầu tải 27 MB', auto: 'Dùng Google, bị từ chối thì dịch trên máy' }[cfg.via] +
-        (miss ? '. Dịch trên máy hiện chỉ có Anh → Việt' : '');
-      viaHint.style.color = miss ? 'var(--loi)' : '';
+      const miss = !offlinePair(cfg.src, cfg.dst);
+      viaHint.textContent = {
+        google: 'Tự nhiên nhất, chữ được gửi tới Google',
+        device: miss ? 'Ngôn ngữ đang chọn chưa dịch trên máy được, nên chữ được gửi tới Google' : 'Anh → Việt không gửi gì đi, lần đầu tải 27 MB. Tiếng khác dùng Google',
+        auto: miss ? 'Dùng Google. Dịch trên máy hiện chỉ có Anh → Việt' : 'Dùng Google, bị từ chối thì dịch trên máy',
+      }[cfg.via];
       if (viaNow !== null && viaNow !== cfg.via) setTimeout(() => ctl.restart(), 400);
       viaNow = cfg.via;
     });
@@ -2529,7 +2531,7 @@
       actionRow('Phụ đề', 'Trả màu, cỡ và vị trí về ban đầu', resetBtn(SUBS)),
       actionRow('Nút nổi', 'Trả icon, màu và kích thước về ban đầu', resetBtn(LOOK)),
       h('h3', { text: 'Dữ liệu' }),
-      row(h('small', { css: 'display:block;font-size:14px;color:var(--mo)', text: 'Giọng nói được nhận dạng ngay trên iPhone. Phần chữ được gửi tới Google Dịch, trừ khi bạn chọn dịch Trên máy. Tắt màn hình riêng thì khi phóng to, iPhone tự quyết định cách hiện phụ đề.' })));
+      row(h('small', { css: 'display:block;font-size:14px;color:var(--mo)', text: 'Giọng nói được nhận dạng ngay trên iPhone. Phần chữ được gửi tới Google Dịch, trừ khi dịch Anh → Việt với lựa chọn Trên máy. Tắt màn hình riêng thì khi phóng to, iPhone tự quyết định cách hiện phụ đề.' })));
 
     const tabs = h('div.tabs', { role: 'tablist' });
     const turn = (k) => {
