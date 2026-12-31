@@ -34,7 +34,7 @@ Chọn ở **Cài đặt → Chung → Cách dịch**:
 | Lựa chọn | Cách hoạt động |
 |---|---|
 | Google | Mặc định. Câu dịch tự nhiên nhất, phần chữ được gửi tới Google. |
-| Trên máy | Không gửi gì đi. Hiện chỉ có Anh → Việt. Tải 28 MB lần đầu trên mỗi trang web, dùng khoảng 450 MB bộ nhớ. |
+| Trên máy | Không gửi gì đi. Hiện chỉ có Anh → Việt. Tải 27 MB lần đầu trên mỗi trang web, dùng khoảng 40 MB bộ nhớ. |
 | Tự động | Dùng Google. Khi Google từ chối hoặc không kết nối được thì dịch trên máy trong 5 phút rồi thử lại. |
 
 Nếu trang tự tải lại khi đang dịch trên máy, iPhone có thể đang thiếu bộ nhớ. Hãy chuyển về Google.
@@ -86,7 +86,7 @@ nên hãy bật xác thực hai lớp cho GitHub và xem kỹ trước khi nhậ
 
 - Âm thanh được xử lý trên máy, không gửi đi.
 - Lời thoại dạng chữ được gửi tới Google Dịch qua một cổng không chính thức, có thể bị giới hạn hoặc ngừng hoạt động. Chọn **Trên máy** thì không gửi gì.
-- Dịch trên máy dùng [Bergamot](https://github.com/browsermt/bergamot-translator) và mô hình của Firefox Translations (MPL-2.0), xem `offline/README.md`.
+- Dịch trên máy dùng mô hình của Firefox Translations (MPL-2.0) với bộ chạy nhẹ viết riêng, xem `offline/README.md`.
 - Icon nét trong giao diện: [Lucide](https://lucide.dev) (ISC License).
 - Nhận dạng giọng nói dùng [tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0), tải khoảng 30–40 MB lần đầu trên mỗi trang web.
 

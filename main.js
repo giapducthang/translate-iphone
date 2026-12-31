@@ -139,7 +139,7 @@
         }
         raw = await new Blob(parts).arrayBuffer();
       }
-      try { if (cache) await cache.put(url, new Response(raw.slice(0))); } catch (e) { /* het cho luu */ }
+      try { if (cache) await cache.put(url, new Response(raw)); } catch (e) { /* het cho luu */ }
     }
     return raw;
   }
@@ -165,7 +165,7 @@
       }
       return { t, mask: t.length - 1 };
     };
-    const gunzip = (raw) => {
+    const gunzip = (raw, make) => {   // make(n): noi chua ket qua, mac dinh la mang moi
       const b = new Uint8Array(raw);
       if (b[0] !== 0x1f || b[1] !== 0x8b) return b;
       let p = 10;
@@ -173,7 +173,7 @@
       if (b[3] & 8) while (b[p++]);
       if (b[3] & 16) while (b[p++]);
       if (b[3] & 2) p += 2;
-      const e = b.length, out = new Uint8Array((b[e - 4] | (b[e - 3] << 8) | (b[e - 2] << 16) | (b[e - 1] << 24)) >>> 0);
+      const e = b.length, size = (b[e - 4] | (b[e - 3] << 8) | (b[e - 2] << 16) | (b[e - 1] << 24)) >>> 0, out = make ? make(size) : new Uint8Array(size);
       let o = 0, hold = 0, n = 0, last = 0;
       const bits = (c) => { while (n < c) { hold |= b[p++] << n; n += 8; } const v = hold & ((1 << c) - 1); hold >>>= c; n -= c; return v; };
       const sym = (h) => {
@@ -251,7 +251,8 @@
       init(m) {
         const wasm = m.relaxed && WebAssembly.validate(m.relaxed) ? m.relaxed : m.wasm;
         x = new WebAssembly.Instance(new WebAssembly.Module(wasm), { env: { now: () => performance.now() / 1000 } }).exports;
-        const a = put(gunzip(m.asr)), v = put(gunzip(m.vad)), err = x.tinyasr_alloc(256);
+        const into = (raw) => { let p = 0, k = 0; const o = gunzip(raw, (n) => { p = x.tinyasr_alloc(n); k = n; return new Uint8Array(x.memory.buffer, p, n); }); return p ? [p, k] : put(o); };
+        const a = into(m.asr), v = into(m.vad), err = x.tinyasr_alloc(256);
         mem()[err] = 0;
         M = x.tinyasr_load(a[0], a[1], v[0], v[1], err, 256);
         const e = str(err);
@@ -921,46 +922,125 @@
     return one;
   }
 
-  // ---------------------------------------------------------------- dich ngay tren may (Bergamot, bo dich offline cua Firefox)
-  // File nam trong thu muc offline/ cua repo, ghim theo ma commit. Ton khoang 450 MB RAM nen chi nap khi can va giai phong khi nghi.
-  const OFFLINE_BASE = 'https://raw.githubusercontent.com/giapducthang/translate-iphone/9f9f492cea5945e4dee846d1528830a918981d06/offline/';
-  const OFFLINE_PAIRS = { 'en>vi': { dir: 'en-vi/', mb: 28 } };
+  // ---------------------------------------------------------------- dich ngay tren may
+  // Mo hinh cua Firefox Translations, chay bang offline/lite (lite.c). Ton khoang 40 MB bo nho.
+  // Duong dan ghim theo ma commit nen khong bao gio doi noi dung.
+  const OFFLINE_REPO = 'https://raw.githubusercontent.com/giapducthang/translate-iphone/';
+  const LITE_BASE = OFFLINE_REPO + '0701ae38dfb7db2817b704de6252e020c94e85ae/offline/lite/';
+  const OFFLINE_BASE = OFFLINE_REPO + '9f9f492cea5945e4dee846d1528830a918981d06/offline/';
+  const OFFLINE_PAIRS = { 'en>vi': { dir: 'en-vi/' } };
   const offlinePair = (sl, tl) => OFFLINE_PAIRS[baseLang(sl) + '>' + baseLang(tl)];
+  // Tach tu kieu SentencePiece (unigram), doc truc tiep file vocab.spm
+  function readVocab(b) {
+    const utf = new TextDecoder(), pieces = [], info = {};
+    let o = 0;
+    const num = () => { let v = 0, m = 1, c; do { c = b[o++]; v += (c & 127) * m; m *= 128; } while (c & 128); return v; };
+    const each = (end, f) => {
+      while (o < end) {
+        const t = num(), k = t & 7;
+        let v;
+        if (k === 0) v = num(); else if (k === 5) { v = new DataView(b.buffer, b.byteOffset + o, 4).getFloat32(0, true); o += 4; } else if (k === 1) o += 8; else { const n = num(); v = [o, o + n]; o += n; }
+        f(Math.floor(t / 8), v);
+      }
+    };
+    const sub = (r, f) => { const back = o; o = r[0]; each(r[1], f); o = back; };
+    each(b.length, (f, v) => {
+      if (f === 1) { const p = { s: '', score: 0, type: 1 }; sub(v, (g, w) => { if (g === 1) p.s = utf.decode(b.subarray(w[0], w[1])); else if (g === 2) p.score = w; else if (g === 3) p.type = w; }); pieces.push(p); }
+      if (f === 2) sub(v, (g, w) => { if (g === 3) info.model = w; });
+      if (f === 3) sub(v, (g, w) => { if (g === 3) info.prefix = w; if (g === 4) info.squeeze = w; if (g === 5) info.escape = w; });
+    });
+    return { pieces, info };
+  }
+  function tokenizer(bytes) {
+    const { pieces, info } = readVocab(bytes), ids = new Map(), byte = new Map(), utf = new TextEncoder();
+    let longest = 1, low = 0;
+    // type 6: tung byte UTF-8, dung cho ky tu hiem khong co trong tu dien (vi du chu U hoi hoa)
+    pieces.forEach((p, i) => { if (p.type === 6) { p.byte = parseInt(p.s.slice(3, 5), 16); byte.set(p.byte, i); } });
+    pieces.forEach((p, i) => { if (p.type === 1 || p.type === 4) { ids.set(p.s, i); longest = Math.max(longest, p.s.length); low = Math.min(low, p.score); } });
+    return {
+      info, pieces,
+      encode(text) {
+        const s = '\u2581' + text.normalize('NFKC').replace(/[\u0000-\u001f\u007f\u200b-\u200f\ufeff\s]+/g, ' ').trim().replace(/ /g, '\u2581');
+        const n = s.length, best = new Float64Array(n + 1).fill(-Infinity), from = new Int32Array(n + 1), id = new Int32Array(n + 1);
+        best[0] = 0;
+        for (let i = 0; i < n; i++) {
+          if (best[i] === -Infinity) continue;
+          const one = s.codePointAt(i) > 0xffff ? 2 : 1;
+          let hit = false;
+          for (let k = 1; k <= longest && i + k <= n; k++) {
+            const w = ids.get(s.substr(i, k));
+            if (w === undefined) continue;
+            if (k === one) hit = true;
+            const v = best[i] + pieces[w].score;
+            if (v > best[i + k]) { best[i + k] = v; from[i + k] = i; id[i + k] = w; }
+          }
+          if (!hit) { const v = best[i] + low - 10; if (v > best[i + one]) { best[i + one] = v; from[i + one] = i; id[i + one] = 1; } }
+        }
+        const out = [];
+        for (let i = n; i > 0; i = from[i]) {
+          if (id[i] !== 1) out.push(id[i]);
+          else if (byte.size) for (const b of [...utf.encode(s.slice(from[i], i))].reverse()) out.push(byte.get(b));
+          else if (out[out.length - 1] !== 1) out.push(1);
+        }
+        return out.reverse();
+      },
+      decode(list) {
+        let text = '', raw = [];
+        const flush = () => { if (raw.length) text += new TextDecoder().decode(new Uint8Array(raw)); raw = []; };
+        for (const i of list) {
+          const p = pieces[i];
+          if (!p || p.type === 3) continue;
+          if (p.type === 6) raw.push(p.byte); else { flush(); text += p.s; }
+        }
+        flush();
+        return text.replace(/\u2581/g, ' ').trim();
+      },
+    };
+  }
   // chay trong Worker, hoac ngay trong khung neu trang cam Worker
-  function offlineMain(port, create) {
-    const gunzip = gzipKit();
-    let m, model, service;
+  function offlineMain(port) {
+    const gunzip = gzipKit(), MAX = 256;   // so token toi da moi lan, giong MAXT trong lite.c
+    let x, tk, io;
+    const run = (ids) => {
+      new Uint32Array(x.memory.buffer, io, ids.length).set(ids);
+      const n = x.translate(io, ids.length, io + MAX * 4, Math.min(MAX, ids.length * 2 + 8));
+      return tk.decode([...new Uint32Array(x.memory.buffer, io + MAX * 4, n)]);
+    };
+    // cau qua dai: chia theo dau cau, con dai nua thi cat theo so token
+    const line = (text) => {
+      const ids = tk.encode(text);
+      if (!text.trim()) return '';
+      if (ids.length <= 110) return run([...ids, 0]);
+      const parts = text.match(/[^.?!;]+[.?!;]+["')\]]*\s*|[^.?!;]+$/g) || [text];
+      if (parts.length > 1) return parts.map(line).filter(Boolean).join(' ');
+      const out = [];
+      for (let i = 0; i < ids.length; i += 100) out.push(run([...ids.slice(i, i + 100), 0]));
+      return out.join(' ');
+    };
     port.on(async (d) => {
       try {
         if (d.type === 'init') {
-          m = await create({ wasmBinary: gunzip(d.wasm), print() {}, printErr() {} });
-          const load = (raw, align) => {
-            const b = gunzip(raw), x = new m.AlignedMemory(b.length, align);
-            x.getByteArrayView().set(new Int8Array(b.buffer, b.byteOffset, b.length));
-            return x;
-          };
-          const vocabs = new m.AlignedMemoryList();
-          vocabs.push_back(load(d.vocab, 64));
-          const cfg = ['beam-size: 1', 'normalize: 1.0', 'word-penalty: 0', 'cpu-threads: 0', 'gemm-precision: int8shiftAlphaAll', 'skip-cost: true', 'alignment: soft', 'quiet: true',
-            'quiet-translation: true', 'max-length-break: 128', 'mini-batch-words: 1024', 'workspace: 24', 'max-length-factor: 2.0', ''].join('\n');
-          model = new m.TranslationModel(cfg, load(d.model, 256), load(d.lex, 64), vocabs, null);
-          service = new m.BlockingService({ cacheSize: 0 });
+          x = new WebAssembly.Instance(new WebAssembly.Module(d.wasm)).exports;
+          // giai nen thang vao bo nho cua bo chay, khong tao ban sao
+          const load = (raw) => { let p = 0; gunzip(raw, (n) => { p = x.alloc(n); if (!p) throw new Error('không đủ bộ nhớ'); return new Uint8Array(x.memory.buffer, p, n); }); if (!p) throw new Error('file mô hình không đúng định dạng'); return p; };
+          const model = load(d.model), lex = load(d.lex);
+          tk = tokenizer(gunzip(d.vocab));
+          const dim = 384, half = dim / 2, pos = x.alloc(MAX * dim * 4), t = new Float32Array(x.memory.buffer, pos, MAX * dim), step = Math.log(10000) / (half - 1);
+          for (let p = 0; p < MAX; p++) for (let i = 0; i < half; i++) { const v = p * Math.exp(-i * step); t[p * dim + i] = Math.sin(v); t[p * dim + half + i] = Math.cos(v); }
+          const bad = x.setup(model, lex, pos, 8);
+          if (bad) throw new Error('không đọc được mô hình dịch (' + bad + ')');
+          io = x.alloc(MAX * 8);
           port.post({ type: 'ready' });
         } else if (d.type === 'lines') {
           const out = [];
-          for (const line of d.lines) {
-            const input = new m.VectorString(), opt = new m.VectorResponseOptions();
-            input.push_back(line); opt.push_back({ alignment: false, html: false, qualityScores: false });
-            const r = service.translate(model, input, opt);
-            out.push(r.get(0).getTranslatedText().trim());
-            r.delete(); input.delete(); opt.delete();
-            await new Promise((ok) => setTimeout(ok, 0));   // nhuong cho trang neu dang chay chung luong
-          }
+          for (const text of d.lines) { out.push(line(text)); await new Promise((ok) => setTimeout(ok, 0)); }   // nhuong cho trang neu chay chung luong
           port.post({ type: 'done', id: d.id, out });
         }
       } catch (e) { port.post({ type: 'error', id: d.id, text: String((e && e.message) || e) }); }
     });
-    port.post({ type: 'hello' });
+    let wasm = false;
+    try { wasm = !!new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])); } catch (e) { /* bi cam */ }
+    port.post({ type: 'hello', wasm });
   }
   const CRASH = 'dich-video-tren-may';   // con dau nay khi mo lai trang nghia la trang bi iPhone tai lai giua chung
   const offline = {
@@ -975,17 +1055,19 @@
     async load() {
       const dir = OFFLINE_PAIRS['en>vi'].dir, mb = (n) => (n / 1048576).toFixed(0);
       this.note = 'đang chuẩn bị bộ dịch trên máy';
-      const [js, wasm, lex, vocab] = await Promise.all(['engine/bergamot.js', 'engine/bergamot.wasm.gz', dir + 'lex.bin.gz', dir + 'vocab.spm.gz'].map((f) => asset(f, null, OFFLINE_BASE)));
-      const model = await asset(dir + 'model.bin.gz', (n, t) => { this.note = `tải bộ dịch trên máy: ${mb(n)}${t ? '/' + mb(t) : ''} MB (chỉ lần đầu)`; }, OFFLINE_BASE);
+      const [wasm, lex, vocab] = await Promise.all([asset('lite.wasm', null, LITE_BASE), asset(dir + 'lex.bin.gz', null, OFFLINE_BASE), asset(dir + 'vocab.spm.gz', null, OFFLINE_BASE)]);
+      let model = await asset(dir + 'model.bin.gz', (n, t) => { this.note = `tải bộ dịch trên máy: ${mb(n)}${t ? '/' + mb(t) : ''} MB (chỉ lần đầu)`; }, OFFLINE_BASE);
       this.note = 'đang nạp bộ dịch trên máy';
-      const engine = new TextDecoder().decode(js);
       try { sessionStorage.setItem(CRASH, '1'); } catch (e) { /* bo qua */ }
       const open = (make) => new Promise((ok, no) => {
         const jobs = new Map();
         let n = 0, up = false;
         const t = setTimeout(() => no(new Error('bộ dịch trên máy khởi động quá lâu')), 60000);
         const link = make((d) => {
-          if (d.type === 'ready') {
+          if (d.type === 'hello') {
+            // Worker co the bi trang cam bien dich WebAssembly: biet truoc khi giao du lieu, vi giao xong la mat ban goc (do ton RAM)
+            if (!d.wasm) { clearTimeout(t); link.stop(); no(new Error('trang cấm WebAssembly')); } else { link.send({ type: 'init', wasm, model, lex, vocab }); model = null; }
+          } else if (d.type === 'ready') {
             up = true; clearTimeout(t);
             ok({
               stop: link.stop,
@@ -995,13 +1077,11 @@
             if (!up) { clearTimeout(t); link.stop(); no(new Error(d.text)); } else for (const [k, j] of jobs) { j[1](new Error(d.text)); jobs.delete(k); }
           }
         });
-        // moi lan thu dung ban sao rieng, vi lan thu truoc co the da lay mat bo dem
-        link.send({ type: 'init', wasm: wasm.slice(0), model: model.slice(0), lex: lex.slice(0), vocab: vocab.slice(0) });
       });
-      const body = `${engine}\n${gzipKit}\n${offlineMain}\n`;
+      const body = [gzipKit, readVocab, tokenizer, offlineMain].join('\n') + '\n';
       try {
         return await open((on) => {
-          const url = URL.createObjectURL(new Blob([body + 'offlineMain({ post: (m) => postMessage(m), on: (f) => { onmessage = (e) => f(e.data); } }, createBergamotModule);'], { type: 'text/javascript' }));
+          const url = URL.createObjectURL(new Blob([body + 'offlineMain({ post: (m) => postMessage(m), on: (f) => { onmessage = (e) => f(e.data); } });'], { type: 'text/javascript' }));
           const w = new Worker(url);
           w.onmessage = (e) => on(e.data);
           w.onerror = (e) => { if (e.preventDefault) e.preventDefault(); on({ type: 'error', text: e.message || 'trang cấm Worker' }); };
@@ -1011,7 +1091,7 @@
         return open((on) => {
           let handler = null, dead = false;
           const port = { post: (m) => { if (!dead) setTimeout(() => dead || on(m), 0); }, on: (f) => { handler = f; } };
-          new Function('port', body + 'offlineMain(port, createBergamotModule);')(port);
+          new Function('port', body + 'offlineMain(port);')(port);
           return { send: (m) => setTimeout(() => dead || handler(m), 0), stop: () => { dead = true; handler = () => {}; } };
         });
       }
@@ -1722,7 +1802,7 @@
     say(text) { this.text = text; this.onchange(); }
     begin(v) {
       this.job = new Job(v, (s) => this.say(s), (s, changed) => {
-        this.job = null; offline.release(changed ? 60000 : 3000);
+        this.job = null; offline.release(60000);
         if (changed) { this.follow = 30; setTimeout(() => this.chase(), 1200); }
         this.say(s);
       });
@@ -2063,7 +2143,7 @@
     let viaNow = null;
     sync.push(() => {
       const miss = cfg.via !== 'google' && !offlinePair(cfg.src, cfg.dst);
-      viaHint.textContent = { google: 'Tự nhiên nhất, chữ được gửi tới Google', device: 'Không gửi gì đi, tải 28 MB, tốn nhiều bộ nhớ', auto: 'Dùng Google, bị từ chối thì dịch trên máy' }[cfg.via] +
+      viaHint.textContent = { google: 'Tự nhiên nhất, chữ được gửi tới Google', device: 'Không gửi gì đi, lần đầu tải 27 MB', auto: 'Dùng Google, bị từ chối thì dịch trên máy' }[cfg.via] +
         (miss ? '. Dịch trên máy hiện chỉ có Anh → Việt' : '');
       viaHint.style.color = miss ? 'var(--loi)' : '';
       if (viaNow !== null && viaNow !== cfg.via) setTimeout(() => ctl.restart(), 400);
