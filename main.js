@@ -38,15 +38,17 @@
 
   // ---------------------------------------------------------------- cai dat
   const LOOK = { icon: 'svg:translate', image: '', label: 'Dịch', color: '#ffd84a', active: '#6be675', size: 48, alpha: 1, shape: 'round', ring: true };
-  const SUBS = { subColor: '#ffffff', subNow: '#ffd84a', subOrig: '#c9d8ff', subBg: '#000000', subBgA: 0.62, subEdge: 'none', subRadius: 10,
+  const SUBS = { subColor: '#ffffff', subNow: '#ffd84a', subOrig: '#c9d8ff', subBg: '#000000', subBgA: 0.62, subBack: 'box', subEdge: 'none', subEdgeColor: '#000000', subRadius: 10, subCase: 'none',
     subSize: 17, subWeight: 600, subFont: 'system', subMode: 'fill', subPos: 0, subWidth: 94 };
-  const cfg = { src: 'en', dst: 'vi', dual: false, full: true, via: 'google', x: 0.04, y: 0.8, ...LOOK, ...SUBS };   // x, y: vi tri nut (0..1)
+  const cfg = { src: 'en', dst: 'vi', dual: false, full: true, via: 'google', mine: [], x: 0.04, y: 0.8, ...LOOK, ...SUBS };   // x, y: vi tri nut (0..1)
   let lookRev = 0;   // tang moi khi doi giao dien, de phu de ve lai
   const hasGM = typeof GM !== 'undefined' && GM;
   async function loadCfg() {
     try { Object.assign(cfg, JSON.parse((await GM.getValue('cfg', '{}')) || '{}')); } catch (e) { /* mac dinh */ }
     if (!modelOf(cfg.src)) cfg.src = 'en';
     if (cfg.icon === '文A') cfg.icon = LOOK.icon;
+    if (cfg.subFont === 'narrow') cfg.subFont = 'oswald';
+    if (!Array.isArray(cfg.mine)) cfg.mine = [];
   }
   async function saveCfg() { try { await GM.setValue('cfg', JSON.stringify(cfg)); } catch (e) { /* bo qua */ } }
 
@@ -1139,26 +1141,87 @@
     return out;
   }
 
-  // ---------------------------------------------------------------- phu de tu ve: to mau tung chu theo loi dang noi
+  // ---------------------------------------------------------------- phong chu
+  // Phong tai ve nam trong thu muc fonts/ cua repo (OFL), ghim theo ma commit, chi tai khi can.
+  const FONT_BASE = 'https://raw.githubusercontent.com/giapducthang/translate-iphone/7c0c0cef14d1eb9ff0108c723c41c571dcd2270f/fonts/';
+  const SANS = '-apple-system, system-ui, sans-serif';
+  // w: khoang do day (phong lien mach), b: co ban dam rieng, k: he so co chu de cac phong trong to bang nhau
   const FONTS = {
-    system: ['Mặc định', '-apple-system, system-ui, sans-serif'],
-    round: ['Bo tròn', 'ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif'],
-    serif: ['Có chân', 'ui-serif, "New York", Georgia, serif'],
-    narrow: ['Hẹp', '"Avenir Next Condensed", "Arial Narrow", -apple-system, sans-serif'],
+    system: { n: 'iPhone', g: 'Gọn rõ', css: SANS, w: 1 },
+    round: { n: 'iPhone bo tròn', g: 'Gọn rõ', css: 'ui-rounded, "SF Pro Rounded", ' + SANS, w: 1 },
+    'be-vietnam-pro': { n: 'Be Vietnam', g: 'Gọn rõ', b: 1 },
+    montserrat: { n: 'Montserrat', g: 'Gọn rõ', w: '100 900', k: 0.95 },
+    lexend: { n: 'Lexend', g: 'Gọn rõ', w: '100 900', k: 0.95 },
+    nunito: { n: 'Nunito', g: 'Gọn rõ', w: '200 1000' },
+    comfortaa: { n: 'Comfortaa', g: 'Gọn rõ', w: '300 700', k: 0.96 },
+    oswald: { n: 'Oswald', g: 'Nổi bật', w: '200 700' },
+    anton: { n: 'Anton', g: 'Nổi bật' },
+    'baloo-2': { n: 'Baloo', g: 'Nổi bật', w: '400 800', k: 1.06 },
+    'paytone-one': { n: 'Paytone', g: 'Nổi bật', k: 0.95 },
+    'sigmar-one': { n: 'Sigmar', g: 'Nổi bật', k: 0.84 },
+    lobster: { n: 'Lobster', g: 'Nổi bật', k: 1.06 },
+    bungee: { n: 'Bungee', g: 'Nổi bật', k: 0.84 },
+    bangers: { n: 'Bangers', g: 'Nổi bật', k: 1.1 },
+    'patrick-hand': { n: 'Patrick Hand', g: 'Viết tay', k: 1.14 },
+    mali: { n: 'Mali', g: 'Viết tay', b: 1, k: 0.96 },
+    itim: { n: 'Itim', g: 'Viết tay', k: 1.06 },
+    grandstander: { n: 'Grandstander', g: 'Viết tay', b: 1 },
+    'dancing-script': { n: 'Dancing Script', g: 'Viết tay', w: '400 700', k: 1.2 },
+    charm: { n: 'Charm', g: 'Viết tay', b: 1, k: 1.12 },
+    pacifico: { n: 'Pacifico', g: 'Viết tay', k: 0.98 },
+    serif: { n: 'iPhone có chân', g: 'Có chân', css: 'ui-serif, "New York", Georgia, serif', w: 1 },
+    lora: { n: 'Lora', g: 'Có chân', w: '400 700' },
+    'playfair-display': { n: 'Playfair', g: 'Có chân', w: '400 900', k: 1.02 },
+    'jetbrains-mono': { n: 'JetBrains Mono', g: 'Máy tính', w: '100 800', k: 0.9 },
+    vt323: { n: 'Màn hình cũ', g: 'Máy tính', k: 1.28 },
   };
+  const fontOf = (id) => FONTS[id] || FONTS.system;
+  const fontCss = (id) => fontOf(id).css || `"DV ${id}", ${SANS}`;
+  const fontJobs = new Map();
+  function needFont(id) {
+    const f = FONTS[id];
+    if (!f || f.css) return Promise.resolve();
+    if (!fontJobs.has(id)) {
+      const LATIN = 'U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2000-206F, U+20AC, U+2122, U+2212';
+      const VIET = 'U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+1EA0-1EF9, U+20AB';
+      const face = async (file, range, weight) => {
+        // nap tu bo nho (khong qua CSS url) nen trang chan phong la cung khong anh huong
+        const ff = new FontFace('DV ' + id, await asset(file + '.woff2', null, FONT_BASE), { unicodeRange: range, weight });
+        await ff.load();
+        document.fonts.add(ff);
+      };
+      const set = (tail, weight) => [face(id + tail + '-l', LATIN, weight), face(id + tail + '-v', VIET, weight)];
+      const all = f.b ? [...set('', '100 500'), ...set('-b', '501 900')] : set('', f.w || '100 900');
+      fontJobs.set(id, Promise.all(all).then(() => { lookRev++; }, (e) => { fontJobs.delete(id); throw e; }));
+    }
+    return fontJobs.get(id);
+  }
+
+  // ---------------------------------------------------------------- phu de tu ve: to mau tung chu theo loi dang noi
   const rgba = (hex, a) => `rgba(${[1, 3, 5].map((k) => parseInt(hex.substr(k, 2), 16)).join(',')},${a})`;
+  const ink = (hex) => {   // chu den hay trang cho de doc tren mau nen
+    const [r, g, b] = [1, 3, 5].map((k) => { const c = parseInt(hex.substr(k, 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2 ? '#1d1428' : '#ffffff';
+  };
+  const ring = (r, c, n) => Array.from({ length: n }, (_, i) => `${(Math.cos(i / n * 2 * Math.PI) * r).toFixed(3)}em ${(Math.sin(i / n * 2 * Math.PI) * r).toFixed(3)}em 0 ${c}`).join(',');
   const EDGES = {
     none: () => 'none',
-    shadow: () => '0 1px 2px rgba(0,0,0,.9), 0 2px 10px rgba(0,0,0,.55)',
-    outline: () => [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1.5], [0, 1.5], [-1.5, 0], [1.5, 0]].map(([x, y]) => `${x}px ${y}px 0 #000`).join(','),
+    shadow: (c) => `0 .06em .12em ${rgba(c, 0.9)}, 0 .12em .6em ${rgba(c, 0.6)}`,
+    outline: (c) => ring(0.06, c, 12),
+    thick: (c) => ring(0.13, c, 20) + ',' + ring(0.07, c, 12),
+    glow: (c) => `0 0 .1em ${c}, 0 0 .3em ${c}, 0 0 .7em ${rgba(c, 0.8)}, 0 0 1.2em ${rgba(c, 0.5)}`,
+    block: (c) => [1, 2, 3, 4, 5].map((i) => `${(i * 0.028).toFixed(3)}em ${(i * 0.028).toFixed(3)}em 0 ${c}`).join(','),
   };
-  // Mot khung phu de, dung chung cho video that va khung xem truoc trong cai dat
+  const calmMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Mot khung phu de, dung chung cho video that, khung xem truoc va cac o mau. c: cau hinh kieu chu
   class CaptionBox {
-    constructor() {
-      const make = (css) => { const d = document.createElement('div'); d.style.cssText = css; return d; };
-      this.box = make('position:absolute;box-sizing:border-box;text-align:center;pointer-events:none;visibility:hidden;width:max-content;text-wrap:balance;-webkit-text-size-adjust:none');
-      this.orig = make('margin:0 0 .18em;font-weight:500');
-      this.main = make('');
+    constructor(c) {
+      this.c = c || cfg;
+      const make = (tag, css) => { const d = document.createElement(tag); d.style.cssText = css; return d; };
+      this.box = make('div', 'position:absolute;box-sizing:border-box;text-align:center;pointer-events:none;visibility:hidden;width:max-content;-webkit-text-size-adjust:none');
+      this.orig = make('div', 'margin:0 0 .22em;font-weight:500;font-size:.8em'); this.origRun = make('span', '');
+      this.main = make('div', ''); this.run = make('span', '');
+      this.orig.appendChild(this.origRun); this.main.appendChild(this.run);
       this.box.append(this.orig, this.main);
       this.item = null; this.bits = [];
     }
@@ -1167,9 +1230,13 @@
       const s = this.box.style, sig = [x, y, w, h, scale, cfg.subPos, cfg.subWidth, this.rev].join();
       if (sig === this.sig) return;
       this.sig = sig;
-      s.maxWidth = Math.round(w * cfg.subWidth / 100) + 'px';
-      // nen om sat dong dai nhat, thay vi rong het co khi cau xuong dong
-      s.width = 'max-content';
+      const most = Math.round(w * cfg.subWidth / 100);
+      s.maxWidth = most + 'px'; s.width = 'max-content';
+      // Chia dong can doi: tim be ngang nho nhat ma so dong khong tang (text-wrap: balance cua Safari khong on dinh o day)
+      const tall = this.box.offsetHeight;
+      let lo = Math.floor(most * 0.45), hi = this.box.offsetWidth;
+      if (hi >= most - 1) { hi = most; while (hi - lo > 3) { const m = (lo + hi) >> 1; s.width = m + 'px'; if (this.box.offsetHeight > tall || this.box.scrollWidth > m + 1) lo = m; else hi = m; } s.width = hi + 'px'; }
+      // nen om sat dong dai nhat
       const wide = [this.main, this.orig].map((e) => { const g = document.createRange(); g.selectNodeContents(e); const q = g.getBoundingClientRect(); return this.turned ? q.height : q.width; });
       s.width = Math.ceil(Math.max(...wide) + 2 * parseFloat(s.paddingLeft || 0)) + 1 + 'px';
       const b = this.box.offsetHeight, pad = Math.min(14, h * 0.05), free = Math.max(0, h - b - pad * 2);
@@ -1177,26 +1244,44 @@
       s.top = Math.round(y + pad + free * (1 - cfg.subPos / 100)) + 'px';
     }
     style(scale) {
-      const s = this.box.style, px = cfg.subSize * (scale || 1);
-      s.fontFamily = (FONTS[cfg.subFont] || FONTS.system)[1];
+      const c = this.c, s = this.box.style, f = fontOf(c.subFont), px = c.subSize * (scale || 1) * (f.k || 1);
+      needFont(c.subFont).catch(() => {});   // chua co mang: tam dung phong cua may
+      s.fontFamily = fontCss(c.subFont);
       s.fontSize = px.toFixed(1) + 'px';
-      s.lineHeight = '1.32';
-      s.fontWeight = cfg.subWeight;
-      s.padding = `${(px * 0.28).toFixed(1)}px ${(px * 0.6).toFixed(1)}px`;
-      s.borderRadius = cfg.subRadius + 'px';
-      s.background = cfg.subBgA ? rgba(cfg.subBg, cfg.subBgA) : 'transparent';
-      s.textShadow = (EDGES[cfg.subEdge] || EDGES.none)();
-      this.main.style.color = cfg.subColor;
-      this.orig.style.color = cfg.subOrig;
-      this.orig.style.fontSize = '.8em';
+      s.fontWeight = f.w || f.b ? c.subWeight : 400;
+      s.fontSynthesis = 'none';
+      s.wordSpacing = c.subMode === 'pop' ? '.24em' : c.subMode === 'box' || c.subEdge === 'thick' ? '.1em' : 'normal';
+      s.textTransform = c.subCase === 'upper' ? 'uppercase' : 'none';
+      s.textShadow = (EDGES[c.subEdge] || EDGES.none)(c.subEdgeColor);
+      const back = c.subBgA ? rgba(c.subBg, c.subBgA) : 'transparent', lines = c.subBack === 'line' && c.subBgA > 0;
+      s.lineHeight = lines ? '1.62' : '1.36';
+      s.padding = lines ? '0' : `${(px * 0.26).toFixed(1)}px ${(px * 0.6).toFixed(1)}px`;
+      s.borderRadius = c.subRadius + 'px';
+      s.background = lines ? 'transparent' : back;
+      const glass = c.subBack === 'glass' ? 'blur(14px) saturate(1.5)' : 'none';
+      s.setProperty('-webkit-backdrop-filter', glass); s.setProperty('backdrop-filter', glass);
+      s.boxShadow = c.subBack === 'glass' ? 'inset 0 0 0 1px rgba(255,255,255,.28)' : 'none';
+      for (const r of [this.run, this.origRun]) {   // nen om tung dong
+        r.style.background = lines ? back : 'transparent'; r.style.padding = lines ? '.14em .42em' : '0';
+        r.style.borderRadius = lines ? Math.min(c.subRadius, px * 0.6) + 'px' : '0';
+        r.style.setProperty('-webkit-box-decoration-break', 'clone'); r.style.setProperty('box-decoration-break', 'clone');
+      }
+      this.main.style.color = c.subColor;
+      this.orig.style.color = c.subOrig;
       this.orig.style.display = cfg.dual && this.item && this.item.orig ? '' : 'none';
       this.rev = (this.rev || 0) + 1;
       this.at = null;
+      for (const b of this.bits) this.dress(b.e);
+    }
+    dress(e) {
+      const pop = this.c.subMode === 'pop';
+      e.style.cssText = calmMotion ? '' : `transition:${pop ? 'transform .14s ease-out' : this.c.subMode === 'reveal' ? 'opacity .16s' : 'none'}`;
+      if (pop) e.style.display = 'inline-block';
     }
     set(item, scale) {
       this.item = item;
-      this.main.textContent = ''; this.bits = [];
-      this.orig.textContent = (item && item.orig) || '';
+      this.run.textContent = ''; this.bits = [];
+      this.origRun.textContent = (item && item.orig) || '';
       if (item) {
         // tieng khong co dau cach (Trung, Nhat, Thai...) thi tach theo ky tu
         const spaced = /\s/.test(item.text) || item.text.length < 12;
@@ -1204,10 +1289,10 @@
         let n = 0;
         for (const p of parts) {
           if (!p) continue;
-          if (/^\s+$/.test(p)) { this.main.appendChild(document.createTextNode(' ')); continue; }
+          if (/^\s+$/.test(p)) { this.run.appendChild(document.createTextNode(' ')); continue; }
           const e = document.createElement('span');
           e.textContent = p;
-          this.main.appendChild(e);
+          this.run.appendChild(e);
           this.bits.push({ e, from: n }); n += p.length;
         }
         this.total = n || 1;
@@ -1227,15 +1312,24 @@
     }
     paint(t) {
       if (!this.item || !this.bits.length) return;
-      let at = -1;
-      if (cfg.subMode !== 'off') {
+      const mode = this.c.subMode, one = mode === 'word' || mode === 'box' || mode === 'pop';   // chi mot chu duoc lam noi
+      let at = mode === 'off' ? -2 : -1;
+      if (mode !== 'off') {
         const p = CaptionBox.progress(this.item, t) * this.total;
         if (p > 0) for (let i = 0; i < this.bits.length && this.bits[i].from < p; i++) at = i;
-        if (cfg.subMode === 'word' && p >= this.total) at = this.bits.length;
+        if (one && p >= this.total) at = this.bits.length;
       }
       if (at === this.at) return;
       this.at = at;
-      this.bits.forEach((b, i) => { b.e.style.color = (cfg.subMode === 'fill' ? i <= at : i === at) ? cfg.subNow : ''; });
+      const now = this.c.subNow;
+      this.bits.forEach(({ e }, i) => {
+        const on = one ? i === at : i <= at, s = e.style;
+        s.color = !on || at === -2 ? '' : mode === 'box' ? ink(now) : now;
+        if (mode === 'box') {   // o mau lot duoi chu, khong lam xo lech dong chu
+          s.background = on ? now : ''; s.boxShadow = on ? `0 0 0 .13em ${now}` : ''; s.borderRadius = on ? '.1em' : ''; s.textShadow = on ? 'none' : '';
+        } else if (mode === 'pop') s.transform = on && !calmMotion ? 'scale(1.16)' : '';
+        else if (mode === 'reveal') { s.opacity = on ? '1' : '0'; s.color = i === at ? now : ''; }
+      });
     }
   }
   // Phu de tren video dang xem. Khi iPhone chuyen sang trinh phat toan man hinh rieng thi track goc se hien thay.
@@ -1609,13 +1703,20 @@
     .seg { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:4px; margin-top:10px; padding:4px; background:var(--ghe); border-radius:14px; }
     .seg button { min-height:40px; border-radius:10px; font-size:15px; color:var(--mo); padding:0 4px; }
     .seg button[aria-pressed=true] { background:var(--chu); color:var(--rap); font-weight:700; }
-    .looks { display:flex; gap:10px; overflow-x:auto; margin:8px -20px 0; padding:4px 20px 12px; scrollbar-width:none; }
-    .looks::-webkit-scrollbar { display:none; }
-    .looks button { flex:none; width:104px; }
-    .looks i { display:grid; place-items:center; height:62px; border-radius:14px; background:linear-gradient(160deg,#7f8fc4,#3a3560); font-style:normal; font-weight:700; }
-    .looks i b { padding:3px 9px; font-size:15px; }
-    .looks span { display:block; margin-top:7px; font-size:14px; color:var(--mo); }
-    .looks button[aria-pressed=true] i { box-shadow:0 0 0 3px var(--vang); } .looks button[aria-pressed=true] span { color:var(--chu); font-weight:600; }
+    .chips { display:flex; gap:6px; overflow-x:auto; margin:6px -20px 0; padding:4px 20px; scrollbar-width:none; }
+    .chips::-webkit-scrollbar { display:none; }
+    .chips button { flex:none; min-height:40px; padding:0 15px; border-radius:20px; color:var(--mo); font-weight:600; font-size:15px; }
+    .chips button[aria-pressed=true] { background:var(--ghe2); color:var(--chu); }
+    .gal { display:grid; grid-template-columns:1fr 1fr; gap:14px 10px; padding:10px 0 6px; }
+    .tile { position:relative; min-width:0; }
+    .tile > button:first-child { display:block; width:100%; text-align:center; }
+    .tile i { display:grid; place-items:center; height:78px; border-radius:16px; overflow:hidden; font-style:normal; background:linear-gradient(165deg,#6f8fc9 0%,#a58bb5 45%,#4a4270 100%); }
+    .tile i.plain { background:var(--ghe); font-size:23px; line-height:1.3; padding:0 8px; white-space:nowrap; }
+    .tile i.add { background:none; box-shadow:inset 0 0 0 2px var(--ghe2); color:var(--vang); }
+    .tile span.cap { display:block; margin-top:7px; font-size:14px; color:var(--mo); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .tile > button[aria-pressed=true] i { box-shadow:0 0 0 3px var(--vang); } .tile > button[aria-pressed=true] span.cap { color:var(--chu); font-weight:600; }
+    .tile .del { position:absolute; right:-2px; top:-6px; width:40px; height:40px; display:grid; place-items:center; } .tile .del b { width:26px; height:26px; border-radius:50%; background:var(--chu); color:var(--rap); display:grid; place-items:center; }
+    .seg.many { grid-auto-flow:row; grid-template-columns:repeat(3,1fr); }
     .icons { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; padding-top:12px; }
     .icons > * { position:relative; height:48px; border-radius:14px; background:var(--ghe); display:grid; place-items:center; font-size:22px; overflow:hidden; }
     .icons > [aria-pressed=true] { background:var(--chu); color:var(--rap); }
@@ -1631,13 +1732,46 @@
     @media (prefers-reduced-motion:reduce) { *, *::before { animation:none !important; transition:none !important; } }
   `;
   const SWATCHES = ['#ffffff', '#ffd84a', '#ff9f43', '#ff6b6b', '#ff7ac6', '#b58cff', '#5fb4ff', '#3ee6d0', '#6be675', '#c9c4d4', '#1d1428'];
-  // cac kieu phu de dung san
+  // Cac kieu phu de dung san. Muc nao khong ghi thi lay theo PLAIN.
+  const PLAIN = { subFont: 'system', subWeight: 600, subMode: 'fill', subColor: '#ffffff', subNow: '#ffd84a', subOrig: '#c9d8ff', subBg: '#000000', subBgA: 0, subBack: 'box', subEdge: 'none', subEdgeColor: '#000000', subRadius: 10, subCase: 'none' };
   const LOOKS = {
-    'Rạp phim': { subColor: '#ffffff', subNow: '#ffd84a', subOrig: '#c9d8ff', subBg: '#000000', subBgA: 0.62, subEdge: 'none', subRadius: 10 },
-    'Băng cũ': { subColor: '#ffe45c', subNow: '#ffffff', subOrig: '#ffffff', subBg: '#000000', subBgA: 0, subEdge: 'outline', subRadius: 0 },
-    'Karaoke': { subColor: '#ffffff', subNow: '#3ee6d0', subOrig: '#ff9ed6', subBg: '#2a0f52', subBgA: 0.78, subEdge: 'none', subRadius: 16 },
-    'Giấy trắng': { subColor: '#1d1428', subNow: '#c2255c', subOrig: '#5d5470', subBg: '#ffffff', subBgA: 0.94, subEdge: 'none', subRadius: 8 },
-    'Không nền': { subColor: '#ffffff', subNow: '#8fe3ff', subOrig: '#dcd6e8', subBg: '#000000', subBgA: 0, subEdge: 'shadow', subRadius: 0 },
+    'Phim': {
+      'Rạp phim': { subBgA: 0.62 },
+      'Băng cũ': { subColor: '#ffe45c', subNow: '#ffffff', subOrig: '#ffffff', subEdge: 'outline', subRadius: 0 },
+      'Tài liệu': { subFont: 'be-vietnam-pro', subNow: '#7fd1ff', subBgA: 0.8, subBack: 'line', subRadius: 0 },
+      'Tiểu thuyết': { subFont: 'lora', subNow: '#ffc98a', subOrig: '#e8dcc8', subEdge: 'shadow' },
+      'Đen trắng': { subFont: 'playfair-display', subWeight: 800, subNow: '#8d8d8d', subOrig: '#cfcfcf', subBgA: 0.92, subBack: 'line', subRadius: 0 },
+      'Rùng rợn': { subFont: 'anton', subColor: '#efe6da', subNow: '#ff4a3d', subOrig: '#c9b9ae', subEdge: 'glow', subEdgeColor: '#5c0009', subCase: 'upper' },
+    },
+    'Sôi động': {
+      'Nhảy chữ': { subFont: 'montserrat', subWeight: 800, subMode: 'box', subNow: '#7438ff', subEdge: 'thick', subCase: 'upper' },
+      'Bật chữ': { subFont: 'baloo-2', subWeight: 800, subMode: 'pop', subNow: '#ffe14a', subEdge: 'thick' },
+      'Vlog': { subFont: 'lexend', subColor: '#1d1428', subNow: '#e0246e', subOrig: '#5d5470', subBg: '#ffffff', subBgA: 0.96, subBack: 'line', subRadius: 8 },
+      'Tin nóng': { subFont: 'oswald', subNow: '#ffe66b', subOrig: '#ffd9d9', subBg: '#c4161c', subBgA: 0.95, subRadius: 2, subCase: 'upper' },
+      'Truyện tranh': { subFont: 'bangers', subMode: 'pop', subColor: '#ffe600', subNow: '#ffffff', subOrig: '#ffffff', subEdge: 'thick', subCase: 'upper' },
+      'Hiện dần': { subFont: 'nunito', subWeight: 800, subMode: 'reveal', subNow: '#8ff0c0', subEdge: 'shadow' },
+    },
+    'Sắc màu': {
+      'Karaoke': { subNow: '#3ee6d0', subOrig: '#ff9ed6', subBg: '#2a0f52', subBgA: 0.78, subRadius: 16 },
+      'Đèn neon': { subFont: 'comfortaa', subWeight: 700, subColor: '#e6fffa', subNow: '#5dffe0', subOrig: '#bff5ea', subEdge: 'glow', subEdgeColor: '#00a896' },
+      'Neon hồng': { subFont: 'pacifico', subColor: '#ffe9f6', subNow: '#ffb0e0', subOrig: '#ffd3ec', subEdge: 'glow', subEdgeColor: '#e0148a' },
+      'Hoàng hôn': { subFont: 'grandstander', subColor: '#fff1dc', subNow: '#ffb454', subOrig: '#f3c4d3', subBg: '#6b2145', subBgA: 0.88, subRadius: 18 },
+      'Đại dương': { subFont: 'itim', subNow: '#5fe3ff', subOrig: '#b4dcef', subBg: '#063a55', subBgA: 0.84, subRadius: 18 },
+      'Kẹo ngọt': { subFont: 'paytone-one', subMode: 'pop', subNow: '#fff06b', subOrig: '#ffd3e6', subEdge: 'block', subEdgeColor: '#e8408f' },
+    },
+    'Nhẹ nhàng': {
+      'Không nền': { subNow: '#8fe3ff', subOrig: '#dcd6e8', subEdge: 'shadow', subRadius: 0 },
+      'Kính mờ': { subBg: '#ffffff', subBgA: 0.16, subBack: 'glass', subEdge: 'shadow', subRadius: 16, subFont: 'round' },
+      'Giấy trắng': { subColor: '#1d1428', subNow: '#c2255c', subOrig: '#5d5470', subBg: '#ffffff', subBgA: 0.94, subRadius: 8 },
+      'Sổ tay': { subFont: 'patrick-hand', subColor: '#2b2440', subNow: '#d6336c', subOrig: '#6a6078', subBg: '#fff3b0', subBgA: 0.96, subRadius: 4 },
+      'Thư tình': { subFont: 'dancing-script', subWeight: 700, subNow: '#ffb9cf', subOrig: '#f4dbe4', subEdge: 'outline', subEdgeColor: '#7a1f45' },
+      'Thư pháp': { subFont: 'charm', subWeight: 800, subColor: '#fbeecb', subNow: '#ffcf5a', subOrig: '#e8d6ae', subBg: '#5a1512', subBgA: 0.88, subRadius: 6 },
+    },
+    'Công nghệ': {
+      'Lập trình': { subFont: 'jetbrains-mono', subMode: 'reveal', subColor: '#d7e3ff', subNow: '#7ee787', subOrig: '#8b9bc0', subBg: '#0f1630', subBgA: 0.92, subRadius: 8 },
+      'Trò chơi cũ': { subFont: 'vt323', subMode: 'word', subColor: '#9dff8a', subNow: '#ffffff', subOrig: '#5fc04e', subBg: '#04140a', subBgA: 0.9, subRadius: 0 },
+      'Khối 3D': { subFont: 'bungee', subNow: '#ffd84a', subEdge: 'block', subEdgeColor: '#3b5bff', subOrig: '#cdd6ff' },
+    },
   };
 
   // ---------------------------------------------------------------- toan man hinh rieng
@@ -1923,10 +2057,6 @@
 
     // ------------------------------ nut noi
     let picture = null;    // anh nguoi dung chon, ve bang canvas nen CSP cua trang khong chan duoc
-    const ink = (hex) => {
-      const [r, g, b] = [1, 3, 5].map((k) => { const c = parseInt(hex.substr(k, 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2 ? '#1d1428' : '#ffffff';
-    };
     const iconNode = (size) => {
       if (picture) {
         const c = h('canvas', { width: 128, height: 128, css: `width:${size * 1.45}px;height:${size * 1.45}px;border-radius:50%` });
@@ -2010,7 +2140,7 @@
       return row(h('div.line', {}, h('span', { text: label }), out), g);
     };
     const seg = (label, key, options) => {
-      const box = h('div.seg', { role: 'group', 'aria-label': label });
+      const box = h('div.seg' + (options.length > 3 ? '.many' : ''), { role: 'group', 'aria-label': label });
       for (const [v, n, css] of options) {
         const b = h('button', { text: n, css: css || '', onclick: () => change({ [key]: v }) });
         sync.push(() => b.setAttribute('aria-pressed', String(cfg[key] === v)));
@@ -2023,7 +2153,7 @@
       sync.push(() => b.setAttribute('aria-checked', String(!!cfg[key])));
       return row(b);
     };
-    let openPalette = null;
+    let openPalette = null, visible = false;   // visible: bang cai dat da mo, luc do moi tai phong de xem mau
     const color = (label, hint, key) => {
       const chip = h('span.chip'), pal = h('div.palette', { hidden: true });
       const head = h('button.line', { 'aria-expanded': 'false', 'data-color': key }, h('span', { text: label }, hint && h('small', { text: hint })), chip);
@@ -2047,29 +2177,88 @@
     const actionRow = (label, hint, button) => row(h('div.line', {}, h('span', { text: label }, h('small', { text: hint })), button));
 
     // -- the Phu de
-    const looks = h('div.looks');
-    for (const [n, o] of Object.entries(LOOKS)) {
-      const word = h('b', { css: `background:${o.subBgA ? rgba(o.subBg, o.subBgA) : 'transparent'};color:${o.subColor};border-radius:${Math.min(9, o.subRadius)}px;text-shadow:${EDGES[o.subEdge]()}` },
-        h('span', { text: 'Xin', css: `display:inline;color:${o.subNow};font:inherit;margin:0` }), document.createTextNode(' chào'));
-      const b = h('button', { onclick: () => change(o) }, h('i', {}, word), h('span', { text: n }));
-      sync.push(() => b.setAttribute('aria-pressed', String(Object.keys(o).every((k) => cfg[k] === o[k]))));
-      looks.appendChild(b);
-    }
-    pages.subs = h('div', {}, h('h3', { text: 'Kiểu dựng sẵn' }), looks,
-      h('h3', { text: 'Màu chữ' }),
-      seg('Tô màu theo lời nói', 'subMode', [['fill', 'Chạy dần'], ['word', 'Từng chữ'], ['off', 'Tắt']]),
+    const KEYS = Object.keys(PLAIN);
+    const sameLook = (o) => KEYS.every((k) => cfg[k] === o[k]);
+    // bo suu tap: hang nhom o tren, luoi o ben duoi
+    const gallery = (label, groups, first, fill) => {
+      const chips = h('div.chips', { role: 'group', 'aria-label': label }), grid = h('div.gal');
+      let now = '';
+      const open = (g) => {
+        now = g; grid.textContent = '';
+        for (const b of chips.children) b.setAttribute('aria-pressed', String(b.textContent === g));
+        grid.append(...fill(g));
+      };
+      for (const g of groups) chips.appendChild(h('button', { text: g, onclick: () => open(g) }));
+      return { chips, grid, open, again: () => { if (now) open(now); }, start: () => open(first()) };
+    };
+    const tile = (name, stageOf, on, fn) => {
+      const b = h('button', { onclick: fn, 'data-look': name }, stageOf, h('span.cap', { text: name }));
+      b.setAttribute('aria-pressed', String(on));
+      return h('div.tile', {}, b);
+    };
+    const mark = (grid, test) => { for (const t of grid.children) { const b = t.firstChild; if (b.dataset.look) b.setAttribute('aria-pressed', String(test(b.dataset.look))); } };
+    const sample = (o) => {
+      const box = new CaptionBox({ ...o, subSize: 16 }), i = h('i');
+      box.box.style.position = 'static'; box.box.style.maxWidth = '94%';
+      box.set({ text: 'Xin chào bạn', orig: '', start: 0, end: 1 }, 1);
+      box.paint(0.42);
+      i.appendChild(box.box);
+      return i;
+    };
+    const MINE = 'Của tôi';
+    const looks = gallery('Nhóm kiểu', [...Object.keys(LOOKS), MINE],
+      () => Object.keys(LOOKS).find((g) => Object.values(LOOKS[g]).some((o) => sameLook({ ...PLAIN, ...o }))) || (cfg.mine.some((m) => sameLook(m.o)) ? MINE : 'Phim'),
+      (g) => {
+        if (g !== MINE) return Object.entries(LOOKS[g]).map(([n, o]) => { const full = { ...PLAIN, ...o }; return tile(n, sample(full), sameLook(full), () => change(full)); });
+        const list = cfg.mine.map((m, i) => {
+          const t = tile(m.n, sample(m.o), sameLook(m.o), () => change(m.o));
+          t.appendChild(h('button.del', { 'aria-label': 'Xoá ' + m.n, onclick: () => { change({ mine: cfg.mine.filter((x) => x !== m) }); looks.again(); } }, h('b', {}, svg('close', 15))));
+          return t;
+        });
+        const kept = cfg.mine.some((m) => sameLook(m.o)), full = cfg.mine.length >= 12;
+        const add = h('div.tile', {}, h('button', { 'data-id': 'save-look', onclick: () => {
+          if (cfg.mine.some((m) => sameLook(m.o)) || cfg.mine.length >= 12) return;
+          const used = cfg.mine.map((m) => m.n);
+          let k = 1; while (used.includes('Kiểu ' + k)) k++;
+          change({ mine: [...cfg.mine, { n: 'Kiểu ' + k, o: Object.fromEntries(KEYS.map((key) => [key, cfg[key]])) }] });
+          looks.again();
+        } }, h('i.add', {}, svg('plus', 26)), h('span.cap', { text: kept ? 'Đã lưu kiểu này' : full ? 'Đã đủ 12 kiểu' : 'Lưu kiểu đang dùng' })));
+        return [add, ...list];
+      });
+    sync.push(() => {
+      const mine = Object.fromEntries(cfg.mine.map((m) => [m.n, m.o]));
+      if (looks.grid.querySelector('[data-id=save-look]')) looks.again(); else mark(looks.grid, (n) => { for (const g of Object.values(LOOKS)) if (g[n]) return sameLook({ ...PLAIN, ...g[n] }); return !!mine[n] && sameLook(mine[n]); });
+    });
+    const fontNames = Object.fromEntries(Object.entries(FONTS).map(([id, f]) => [f.n, id]));
+    const fonts = gallery('Nhóm phông', [...new Set(Object.values(FONTS).map((f) => f.g))], () => fontOf(cfg.subFont).g, (g) => Object.entries(FONTS).filter(([, f]) => f.g === g).map(([id, f]) => {
+      const i = h('i.plain', { text: 'Tiếng Việt' });
+      i.style.fontFamily = fontCss(id); i.style.fontSize = Math.round(22 * (f.k || 1)) + 'px'; i.style.fontWeight = f.w || f.b ? 600 : 400;
+      if (visible) needFont(id).catch(() => {});
+      return tile(f.n, i, cfg.subFont === id, () => change({ subFont: id }));
+    }));
+    sync.push(() => mark(fonts.grid, (n) => fontNames[n] === cfg.subFont));
+    const weightRow = seg('Độ dày', 'subWeight', [[400, 'Mảnh', 'font-weight:400'], [600, 'Vừa', 'font-weight:600'], [800, 'Đậm', 'font-weight:800']]);
+    const edgeRow = color('Màu viền', 'Dùng cho bóng, viền và phát sáng', 'subEdgeColor');
+    sync.push(() => { const f = fontOf(cfg.subFont); weightRow.hidden = !(f.w || f.b); edgeRow.hidden = cfg.subEdge === 'none'; });
+    const upper = h('button.line', { role: 'switch', onclick: () => change({ subCase: cfg.subCase === 'upper' ? 'none' : 'upper' }) }, h('span', { text: 'Viết hoa toàn bộ' }), h('span.switch'));
+    sync.push(() => upper.setAttribute('aria-checked', String(cfg.subCase === 'upper')));
+    pages.subs = h('div', {}, h('h3', { text: 'Kiểu dựng sẵn' }), looks.chips, looks.grid,
+      h('h3', { text: 'Phông chữ' }), fonts.chips, fonts.grid, weightRow,
+      slider('Cỡ chữ', 'subSize', 12, 36, 1, (v) => v + ' px'),
+      row(upper),
+      h('h3', { text: 'Chữ theo lời nói' }),
+      seg('Hiệu ứng', 'subMode', [['fill', 'Chạy dần'], ['word', 'Từng chữ'], ['box', 'Ô màu'], ['pop', 'Nảy chữ'], ['reveal', 'Hiện dần'], ['off', 'Tắt']]),
       color('Chữ đang nói tới', 'Đổi màu theo giọng nói trong video', 'subNow'),
       color('Chữ dịch', null, 'subColor'),
       toggle('Hiện cả câu gốc', null, 'dual'),
       color('Câu gốc', null, 'subOrig'),
-      h('h3', { text: 'Cỡ và kiểu chữ' }),
-      slider('Cỡ chữ', 'subSize', 12, 36, 1, (v) => v + ' px'),
-      seg('Độ dày', 'subWeight', [[400, 'Mảnh', 'font-weight:400'], [600, 'Vừa', 'font-weight:600'], [800, 'Đậm', 'font-weight:800']]),
-      seg('Phông chữ', 'subFont', Object.entries(FONTS).map(([k, [n, f]]) => [k, n, `font-family:${f}`])),
-      seg('Viền chữ', 'subEdge', [['none', 'Không'], ['shadow', 'Đổ bóng'], ['outline', 'Viền đen']]),
+      h('h3', { text: 'Viền chữ' }),
+      seg('Kiểu viền', 'subEdge', [['none', 'Không'], ['shadow', 'Đổ bóng'], ['outline', 'Viền mảnh'], ['thick', 'Viền dày'], ['glow', 'Phát sáng'], ['block', 'Khối 3D']]),
+      edgeRow,
       h('h3', { text: 'Nền và vị trí' }),
+      seg('Kiểu nền', 'subBack', [['box', 'Cả khối'], ['line', 'Từng dòng'], ['glass', 'Kính mờ']]),
       color('Màu nền', null, 'subBg'),
-      slider('Độ đậm của nền', 'subBgA', 0, 1, 0.02, (v) => Math.round(v * 100) + '%'),
+      slider('Độ đậm của nền', 'subBgA', 0, 1, 0.02, (v) => (v ? Math.round(v * 100) + '%' : 'Không nền')),
       slider('Bo góc nền', 'subRadius', 0, 24, 1, (v) => v + ' px'),
       slider('Vị trí trên video', 'subPos', 0, 100, 2, (v) => (v <= 4 ? 'Sát dưới' : v >= 96 ? 'Sát trên' : v + '%')),
       slider('Bề ngang tối đa', 'subWidth', 50, 100, 2, (v) => v + '%'));
@@ -2206,7 +2395,7 @@
       if (v !== 'pill') veil.hidden = false; else if (!veil.hidden) veilTimer = setTimeout(() => { veil.hidden = true; }, 400);
       if (openPalette) { openPalette(false); openPalette = null; }
       place();
-      if (v === 'sheet') { demo.set(null); play(); }
+      if (v === 'sheet') { visible = true; looks.start(); fonts.start(); demo.set(null); play(); }
     };
     const refresh = () => {
       const s = ctl.state(), busy = s.busy;

@@ -14,5 +14,14 @@ Trước khi đề xuất số mới: xem tag cao nhất đang có trên repo, x
 
 ## Phát hành
 
-- `main.js` chỉ tới iPhone khi có tag mới. Đẩy lên `main` thôi thì chưa phát hành.
-- Giữ nguyên dòng cuối `// end of main.js`.
+- iPhone chỉ nhận `main.js` khi có tag mới cao hơn. Đẩy lên `main` thôi thì chưa phát hành.
+- Tạo tag trên web: **Releases → Draft a new release → Choose a tag**, gõ số mới, **Create new tag**, **Publish release**. Bằng lệnh: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+- Tag không đúng dạng số (như `v0.2.0-beta`) bị bỏ qua, có thể dùng cho bản nháp.
+- Giữ nguyên dòng cuối `// end of main.js`: file kết nối dựa vào đó để biết đã tải đủ.
+- `translate-iphone.user.js` cập nhật riêng qua Userscripts, theo số `@version` trong chính file đó.
+- `main.js` tải `offline/` và `fonts/` theo mã commit cố định. Đổi file trong đó thì phải đổi mã commit trong `main.js`.
+
+## README
+
+- README chỉ ghi thông tin chính của repo: công dụng, cài đặt, cách dùng, giới hạn, bảo mật, giấy phép.
+- Không đưa vào README: quy tắc đánh số phiên bản, cách phát hành, chi tiết kỹ thuật bên trong, số liệu đo đạc. Những thứ đó để ở file này hoặc README của thư mục con.
