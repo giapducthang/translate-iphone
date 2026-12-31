@@ -2,7 +2,7 @@
 // @name         Translate iPhone
 // @namespace    https://github.com/giapducthang/translate-iphone
 // @description  Ket noi voi repo GitHub: tu tai, tu cap nhat va chay script dich video (main.js)
-// @version      1.0.0
+// @version      1.1.0
 // @match        *://*/*
 // @run-at       document-start
 // @inject-into  content
@@ -17,13 +17,14 @@
  *
  * Moi lan mo trang:
  *   1. Chay ngay ban main.js da luu trong may (khong phai cho mang).
- *   2. Neu da qua CHECK_EVERY, doc dong dau cua main.js tren GitHub: "// version: x.y.z".
- *   3. So phien ban tren repo cao hon thi tai ve, kiem tra, luu lai. Lan mo trang sau se dung ban moi.
+ *   2. Neu da qua CHECK_EVERY, doc danh sach tag cua repo va lay tag cao nhat dang v1.2.3 (hoac 1.2.3).
+ *   3. Tag cao hon ban dang co thi tai main.js TAI DUNG TAG DO, kiem tra, luu lai. Lan mo trang sau se dung ban moi.
+ * Sua main.js ma chua gan tag thi iPhone khong nhan gi ca.
  * Ban moi bi loi ngay khi khoi dong thi tu quay ve ban truoc do. */
 (async function () {
   'use strict';
 
-  const MAIN = 'https://raw.githubusercontent.com/giapducthang/translate-iphone/main/main.js';
+  const REPO = 'giapducthang/translate-iphone';
   const CHECK_EVERY = 15 * 60 * 1000;
   const END = '// end of main.js';   // dong cuoi cua main.js: thieu dong nay nghia la tai chua het
   const top = window.self === window.top;
@@ -33,23 +34,39 @@
   };
   const write = (key, value) => GM.setValue(key, JSON.stringify(value));
 
-  function request(range) {
+  function request(url) {
     return new Promise((ok, no) => {
+      const fail = (text, status) => no(Object.assign(new Error(text), { status }));
       GM.xmlHttpRequest({
-        method: 'GET', url: `${MAIN}?t=${Math.floor(Date.now() / 60000)}`, responseType: 'text', timeout: 30000,
-        headers: range ? { Range: range } : {},
-        onload: (r) => (r.status === 200 || r.status === 206 ? ok(String(r.response || r.responseText || ''))
-          : no(new Error(r.status === 404 ? 'không thấy main.js trên repo (repo phải để công khai)' : 'GitHub trả về HTTP ' + r.status))),
-        onerror: () => no(new Error('không kết nối được GitHub')),
-        ontimeout: () => no(new Error('GitHub phản hồi quá lâu')),
+        method: 'GET', url, responseType: 'text', timeout: 30000,
+        onload: (r) => (r.status === 200 ? ok(String(r.response || r.responseText || '')) : fail('GitHub trả về HTTP ' + r.status, r.status)),
+        onerror: () => fail('không kết nối được GitHub'),
+        ontimeout: () => fail('GitHub phản hồi quá lâu'),
       });
     });
   }
-  const versionOf = (code) => {
-    const m = /^\s*\/\/ version:\s*(\d+(?:\.\d+)*)/.exec(code);
-    if (!m) throw new Error('main.js thiếu dòng đầu "// version: x.y.z"');
-    return m[1];
-  };
+  // Tag cao nhat theo so phien ban. Tag khong phai dang so (vi du v1.0-beta) duoc bo qua.
+  async function latestTag() {
+    const t = Math.floor(Date.now() / 60000);   // tranh bo nho dem cu
+    let names;
+    try {
+      names = JSON.parse(await request(`https://api.github.com/repos/${REPO}/tags?per_page=100&t=${t}`)).map((x) => x.name);
+    } catch (e) {
+      // API gioi han 60 lan / gio cho moi dia chi IP (mang di dong hay dung chung IP): doc trang tags.atom thay the
+      let atom;
+      try { atom = await request(`https://github.com/${REPO}/tags.atom?t=${t}`); } catch (err) {
+        throw err.status === 404 ? new Error('không thấy repo trên GitHub (repo phải để công khai)') : err;
+      }
+      names = [...atom.matchAll(/\/releases\/tag\/([^"<\s]+)"/g)].map((m) => decodeURIComponent(m[1]));
+    }
+    let best = null;
+    for (const name of names) {
+      const m = /^v?(\d+(?:\.\d+)*)$/i.exec(name);
+      if (m && (!best || newer(m[1], best.version))) best = { name, version: m[1] };
+    }
+    if (!best) throw new Error('repo chưa có tag phiên bản nào (ví dụ v1.0.0)');
+    return best;
+  }
   const newer = (a, b) => {   // a > b ?
     const x = a.split('.').map(Number), y = String(b || '0').split('.').map(Number);
     for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
@@ -71,7 +88,7 @@
 
   let current = await read('main');
   const loader = {
-    version: '1.0.0',
+    version: '1.1.0',
     running: null,   // phien ban dang chay tren trang nay
     // force: nguoi dung tu bam kiem tra. Tra ve {updated, version}
     async check(force) {
@@ -79,14 +96,17 @@
       if (!force && Date.now() - last < CHECK_EVERY) return { updated: false };
       await write('checked', Date.now());
       const saved = await read('main'), bad = await read('bad');
-      const remote = versionOf(await request('bytes=0-199'));
+      const tag = await latestTag(), remote = tag.version;
       if (saved && !newer(remote, saved.version)) {
         // tab khac co the da tai ban moi roi
         return { updated: !!loader.running && newer(saved.version, loader.running), version: saved.version };
       }
       if (bad === remote) return { updated: false, version: saved && saved.version, bad: remote };
-      const code = await request();
-      const version = versionOf(code);
+      const version = remote;
+      let code;
+      try { code = await request(`https://raw.githubusercontent.com/${REPO}/refs/tags/${encodeURIComponent(tag.name)}/main.js`); } catch (e) {
+        throw e.status === 404 ? new Error(`tag ${tag.name} không có file main.js`) : e;
+      }
       if (!code.trimEnd().endsWith(END)) throw new Error('main.js tải về chưa đủ, sẽ thử lại sau');
       compile(code);   // loi cu phap thi dung o day, ban cu van giu nguyen
       if (saved) await write('previous', saved);

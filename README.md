@@ -19,19 +19,24 @@ Giọng nói được nhận dạng ngay trên máy, sau đó phần chữ đư�
 
 ## Phát hành bản mới
 
-1. Sửa `main.js`.
-2. Tăng số ở **dòng đầu tiên**, ví dụ `// version: 0.6.0` thành `// version: 0.6.1`.
-3. Đưa lên nhánh `main`.
+1. Sửa `main.js` và đưa lên nhánh `main`. Lúc này iPhone **chưa** nhận gì.
+2. Khi muốn phát hành, tạo tag mới có số cao hơn tag trước:
+   - Trên web: **Releases** → **Draft a new release** → **Choose a tag**, gõ ví dụ `v0.6.2`, chọn **Create new tag**, rồi **Publish release**.
+   - Bằng lệnh: `git tag v0.6.2 && git push origin v0.6.2`
 
-Giữ nguyên dòng cuối `// end of main.js`. File kết nối dựa vào dòng này để biết đã tải đủ.
+Quy tắc:
+
+- Tag phải có dạng `v1.2.3` hoặc `1.2.3`. Tag khác, như `v1.0-beta`, được bỏ qua, nên có thể dùng để đánh dấu bản nháp.
+- Đừng dời tag cũ sang mã mới: iPhone đã có số đó sẽ không tải lại. Hãy tạo số mới.
+- Giữ nguyên dòng cuối `// end of main.js` trong `main.js`. File kết nối dựa vào dòng này để biết đã tải đủ.
 
 ## Cơ chế cập nhật
 
 - Mỗi lần mở trang, bản đã lưu trong máy chạy ngay, không phải chờ mạng.
-- Tối đa 15 phút một lần, script đọc số phiên bản trên repo. Số cao hơn thì tải về và dùng từ lần mở trang sau.
+- Tối đa 15 phút một lần, script đọc danh sách tag của repo. Có tag cao hơn thì tải `main.js` tại đúng tag đó và dùng từ lần mở trang sau.
 - Muốn cập nhật ngay: chạm nút **Dịch**, rồi chạm dòng **Phiên bản … · Kiểm tra cập nhật**.
-- GitHub có thể mất khoảng 5 phút mới trả về file vừa đẩy lên.
 - Bản mới sai cú pháp hoặc tải thiếu sẽ không được dùng. Bản lỗi ngay khi khởi động sẽ tự quay về bản trước.
+- Riêng file kết nối `translate-iphone.user.js` cập nhật qua mục cập nhật có sẵn của Userscripts, không theo tag.
 
 ## Bảo mật
 

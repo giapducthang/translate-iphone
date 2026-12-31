@@ -1,5 +1,4 @@
-// version: 0.6.0
-// Tang so o dong tren moi khi sua file nay: iPhone dua vao do de biet co ban moi.
+// Phien ban lay theo tag cua repo (vi du v0.6.1), khong ghi trong file nay.
 
 /* Nhan dang giong noi: https://github.com/dkaraush/tinyasr (Apache-2.0), tai ve khi bam Bat dau.
  * Dich: diem truy cap web cong khai (khong chinh thuc) cua Google Dich. Chi CHU duoc gui di, khong gui am thanh.
