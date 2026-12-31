@@ -18,7 +18,8 @@ Trước khi đề xuất số mới: xem tag cao nhất đang có trên repo, x
 - Tạo tag trên web: **Releases → Draft a new release → Choose a tag**, gõ số mới, **Create new tag**, **Publish release**. Bằng lệnh: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 - Tag không đúng dạng số (như `v0.2.0-beta`) bị bỏ qua, có thể dùng cho bản nháp.
 - Giữ nguyên dòng cuối `// end of main.js`: file kết nối dựa vào đó để biết đã tải đủ.
-- `translate-iphone.user.js` cập nhật riêng qua Userscripts, theo số `@version` trong chính file đó.
+- `@version` trong `translate-iphone.user.js` phải trùng với tag cao nhất. Mỗi lần phát hành, đổi số này thành số của tag mới **trước khi** tạo tag, kể cả khi file không có gì khác thay đổi.
+- File này cập nhật qua Userscripts, không tự cập nhật theo tag như `main.js`. Trong file chỉ giữ comment thật cần, không ghi lịch sử thay đổi.
 - `main.js` tải `offline/` và `fonts/` theo mã commit cố định. Đổi file trong đó thì phải đổi mã commit trong `main.js`.
 
 - Đổi mã commit ghim (`BASE`, `LITE_BASE`, `OFFLINE_BASE`) thì phải tính lại bảng `SUMS` trong `main.js`: `kích thước:32 ký tự đầu của SHA-256`. Sai bảng này thì máy người dùng từ chối file.
