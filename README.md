@@ -17,6 +17,17 @@ Giọng nói được nhận dạng ngay trên máy, sau đó phần chữ đư�
    https://raw.githubusercontent.com/giapducthang/translate-iphone/main/translate-iphone.user.js
 4. Mở một trang bất kỳ. Khi thấy "Đã kết nối GitHub", tải lại trang là dùng được.
 
+## Cách dùng
+
+1. Phát video, chạm nút **Dịch**, chọn ngôn ngữ rồi bấm **Bắt đầu dịch**.
+2. Chạm **bánh răng** để mở cài đặt:
+   - **Phụ đề:** kiểu dựng sẵn, màu từng loại chữ, tô màu theo lời nói, cỡ chữ, phông, nền, vị trí.
+   - **Nút nổi:** icon, ảnh, chữ, hình dáng, kích thước, màu.
+   - **Chung:** ngôn ngữ, cập nhật, đặt lại mặc định.
+3. Giữ và kéo nút **Dịch** để đổi chỗ.
+
+Khi video chạy toàn màn hình bằng trình phát của iPhone, phụ đề hiện theo kiểu riêng của máy, không theo màu đã chọn.
+
 ## Phát hành bản mới
 
 1. Sửa `main.js` và đưa lên nhánh `main`. Lúc này iPhone **chưa** nhận gì.
@@ -34,7 +45,7 @@ Quy tắc:
 
 - Mỗi lần mở trang, bản đã lưu trong máy chạy ngay, không phải chờ mạng.
 - Tối đa 15 phút một lần, script đọc danh sách tag của repo. Có tag cao hơn thì tải `main.js` tại đúng tag đó và dùng từ lần mở trang sau.
-- Muốn cập nhật ngay: chạm nút **Dịch**, rồi chạm dòng **Phiên bản … · Kiểm tra cập nhật**.
+- Muốn cập nhật ngay: chạm nút **Dịch** → bánh răng → **Chung** → **Kiểm tra**.
 - Bản mới sai cú pháp hoặc tải thiếu sẽ không được dùng. Bản lỗi ngay khi khởi động sẽ tự quay về bản trước.
 - Riêng file kết nối `translate-iphone.user.js` cập nhật qua mục cập nhật có sẵn của Userscripts, không theo tag.
 
@@ -47,6 +58,7 @@ nên hãy bật xác thực hai lớp cho GitHub và xem kỹ trước khi nhậ
 
 - Âm thanh được xử lý trên máy, không gửi đi.
 - Lời thoại dạng chữ được gửi tới Google Dịch qua một cổng không chính thức, có thể bị giới hạn hoặc ngừng hoạt động.
+- Icon nét trong giao diện: [Lucide](https://lucide.dev) (ISC License).
 - Nhận dạng giọng nói dùng [tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0), tải khoảng 30–40 MB lần đầu trên mỗi trang web.
 
 ## Giới hạn
