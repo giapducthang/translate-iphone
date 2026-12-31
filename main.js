@@ -37,6 +37,7 @@
   const googleCode = (l) => ({ 'zh-Hans': 'zh-CN', 'zh-Hant': 'zh-TW', 'no-Bokmål': 'no', he: 'iw' }[l] || l);
   const baseLang = (l) => String(l || '').toLowerCase().split(/[-_]/)[0];
   const langName = (l) => {
+    if (l === 'auto') return 'Tự động';
     try { return new Intl.DisplayNames(['vi'], { type: 'language' }).of(l === 'no-Bokmål' ? 'nb' : l); } catch (e) { return l; }
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -45,7 +46,7 @@
   const LOOK = { icon: 'svg:translate', image: '', label: 'Dịch', color: '#ffd84a', active: '#6be675', size: 48, alpha: 1, shape: 'round', ring: true };
   const SUBS = { subColor: '#ffffff', subNow: '#ffd84a', subOrig: '#c9d8ff', subBg: '#000000', subBgA: 0.62, subBack: 'box', subEdge: 'none', subEdgeColor: '#000000', subRadius: 10, subCase: 'none',
     subSize: 17, subWeight: 600, subFont: 'system', subMode: 'fill', subPos: 0, subWidth: 94 };
-  const cfg = { src: 'en', dst: 'vi', dual: false, full: true, via: 'google', mine: [], x: 0.04, y: 0.8, ...LOOK, ...SUBS };   // x, y: vi tri nut (0..1)
+  const cfg = { src: 'auto', dst: 'vi', dual: false, full: true, via: 'google', mine: [], x: 0.04, y: 0.8, ...LOOK, ...SUBS };   // x, y: vi tri nut (0..1)
   let lookRev = 0;   // tang moi khi doi giao dien, de phu de ve lai
   const hasGM = typeof GM !== 'undefined' && GM;
   const dirty = new Set();   // muc da doi trong trang nay nhung chua ghi xong
@@ -53,7 +54,7 @@
   const storedCfg = async () => { const o = JSON.parse((await GM.getValue('cfg', '{}')) || '{}'); return o && typeof o === 'object' ? o : {}; };
   async function loadCfg() {
     try { const o = await storedCfg(); for (const k in o) if (!dirty.has(k)) cfg[k] = o[k]; } catch (e) { /* mac dinh */ }
-    if (!modelOf(cfg.src)) cfg.src = 'en';
+    if (cfg.src !== 'auto' && !modelOf(cfg.src)) cfg.src = 'auto';
     if (cfg.icon === '文A') cfg.icon = LOOK.icon;
     if (cfg.subFont === 'narrow') cfg.subFont = 'oswald';
     if (!Array.isArray(cfg.mine)) cfg.mine = [];
@@ -200,6 +201,7 @@
   const SUMS = {
     'web/tinyasr.wasm': '885977:feaf674f85b66ff80243397f3c10f103',
     'web/tinyasr-relaxed.wasm': '881201:02f5b68c069a71596817992adfdfeb16',
+    'models/tinylid.bin.gz': '3878012:3c5a84e8ef21c8245f07a9fe1f3ea2c0',
     'models/silero_vad.onnx.gz': '1936861:4f4fd094f7d05a852d037c5c190c91fd',
     'models/en-ru-uk.tzf.gz': '33400935:5215d4e6c90b9c119f1267862d83833b',
     'models/ja.tzf.gz': '38764152:a45ae9ceefd835f445129186d305162e',
@@ -399,11 +401,39 @@
       for (let r; (r = x.tinyasr_file_next(F));) port.post({ type: 'words', id, words: JSON.parse(str(r)) });
     };
     const endFile = () => { if (F) x.tinyasr_file_free(F); F = 0; };
+    const boot = (m) => {
+      const wasm = m.relaxed && WebAssembly.validate(m.relaxed) ? m.relaxed : m.wasm;
+      x = new WebAssembly.Instance(new WebAssembly.Module(wasm), { env: { now: () => performance.now() / 1000 } }).exports;
+    };
+    const into = (raw) => { let p = 0, k = 0; const o = gunzip(raw, (n) => { p = x.tinyasr_alloc(n); k = n; return new Uint8Array(x.memory.buffer, p, n); }); return p ? [p, k] : put(o); };
+    let L = 0, C = 0, said = new Float32Array(0);   // doan ngon ngu: mo hinh, danh sach ngon ngu, phan co tieng noi da nghe
     const cmd = {
+      lidinit(m) {
+        boot(m);
+        const a = into(m.lid), v = into(m.vad);
+        L = x.tinylid_load(a[0], a[1]);
+        if (!L || x.tinylid_set_vad(L, v[0], v[1]) !== 0) throw new Error('không nạp được bộ đoán ngôn ngữ');
+        free(a); free(v);
+        C = put(new TextEncoder().encode(m.langs + '\0'))[0];
+        port.post({ type: 'ready' });
+      },
+      lid(m) {
+        if (m.pcm.length) pcm(m.pcm, (p, n) => {
+          const o = x.tinyasr_alloc(n * 4), k = Math.max(0, Number(x.tinylid_speech(L, p, n, o)));   // bo nhac, tieng on, im lang
+          const all = new Float32Array(said.length + k);
+          all.set(said); all.set(new Float32Array(x.memory.buffer, o, k), said.length); said = all;
+          x.tinyasr_dealloc(o, n * 4);
+        });
+        let lang = '', p = 0;
+        if (said.length) pcm(said, (a, n) => {
+          const o = x.tinyasr_alloc(68);
+          if (x.tinylid_detect(L, a, n, C, o + 4, 64, o) === 1) { lang = str(o + 4); p = new Float32Array(x.memory.buffer, o, 1)[0]; }
+          x.tinyasr_dealloc(o, 68);
+        });
+        port.post({ type: 'lid', lang, p, sec: said.length / 16000 });
+      },
       init(m) {
-        const wasm = m.relaxed && WebAssembly.validate(m.relaxed) ? m.relaxed : m.wasm;
-        x = new WebAssembly.Instance(new WebAssembly.Module(wasm), { env: { now: () => performance.now() / 1000 } }).exports;
-        const into = (raw) => { let p = 0, k = 0; const o = gunzip(raw, (n) => { p = x.tinyasr_alloc(n); k = n; return new Uint8Array(x.memory.buffer, p, n); }); return p ? [p, k] : put(o); };
+        boot(m);
         const a = into(m.asr), v = into(m.vad), err = x.tinyasr_alloc(256);
         mem()[err] = 0;
         M = x.tinyasr_load(a[0], a[1], v[0], v[1], err, 256);
@@ -1267,11 +1297,11 @@
 
   let blockedUntil = 0;   // Google vua tu choi: tam dung goi, dung bo dich tren may
   async function translate(lines, sl, tl) {
-    if (baseLang(sl) === baseLang(tl) && !/^zh/.test(tl)) return lines;
-    const local = async () => (await offline.get()).run(lines), can = offlinePair(sl === 'auto' ? cfg.src : sl, tl);
+    if (baseLang(sl) === baseLang(tl) && !/^zh/.test(tl)) { translate.by = ''; return lines; }
+    const local = async () => { const out = await (await offline.get()).run(lines); translate.by = 'dịch trên máy'; return out; }, can = offlinePair(sl === 'auto' ? cfg.src : sl, tl);
     if (cfg.via === 'device' && can) return local();   // cap ngon ngu chua co tren may thi dung Google
     if (cfg.via === 'auto' && can && Date.now() < blockedUntil) return local();
-    try { return await viaGoogle(lines, sl, tl); } catch (e) {
+    try { const out = await viaGoogle(lines, sl, tl); translate.by = 'dịch bằng Google'; return out; } catch (e) {
       if (cfg.via !== 'auto' || !can) throw e;
       blockedUntil = Date.now() + 5 * 60000;
       return local();
@@ -1539,7 +1569,7 @@
       this.video = video; this.status = status; this.onend = onend;
       this.alive = true; this.queue = []; this.sending = false; this.srcUrl = video.currentSrc; this.srcObj = video.srcObject;
       this.caps = new Captions(video); this.track = trackFor(video); this.clear(0); this.track.mode = 'hidden';
-      this.run = null; this.runs = new Map(); this.runId = 0; this.gen = 0; this.busy = false; this.lateUntil = 0; this.sl = this.lang = cfg.src;
+      this.run = null; this.runs = new Map(); this.runId = 0; this.gen = 0; this.busy = false; this.lateUntil = 0; this.sl = this.lang = cfg.src; translate.by = '';
     }
     clear(from) {
       const m = this.track.mode;
@@ -1560,7 +1590,7 @@
     fail(e) { console.error('[Dich video]', e); this.stop('Lỗi: ' + ((e && e.message) || e)); }
 
     // items: {text, start, end, gen}
-    extra() { return (offline.note ? ' · ' + offline.note : '') + (this.trErr || ''); }
+    extra() { return (this.sl === 'auto' ? '' : ' · ' + langName(this.sl)) + (translate.by && !this.trErr ? ' · ' + translate.by : '') + (offline.note ? ' · ' + offline.note : '') + (this.trErr || ''); }
     push(items) { this.queue.push(...items); if (!this.sending) this.flush(); }
     async flush() {
       this.sending = true;
@@ -1606,7 +1636,12 @@
         }
         if (!this.alive) return;
         if (!src) throw new Error(why || 'không lấy được âm thanh');
-        if (cfg.via === 'device' && offlinePair(cfg.src, cfg.dst)) {
+        if (this.lang === 'auto') {
+          const lang = await this.detect(src);
+          if (!this.alive) return;
+          this.sl = this.lang = lang;
+        }
+        if (cfg.via === 'device' && offlinePair(this.lang, cfg.dst)) {
           const show = setInterval(() => { if (this.alive && offline.note) this.status(offline.note[0].toUpperCase() + offline.note.slice(1)); }, 300);
           try { await offline.get(); } finally { clearInterval(show); }
           if (!this.alive) return;
@@ -1623,7 +1658,7 @@
       const list = [...v.textTracks].filter((t) => t !== this.track && /subtitles|captions/.test(t.kind));
       if (!list.length) return false;
       const ready = list.find((t) => baseLang(t.language) === dst && !/^zh/.test(cfg.dst));
-      const pick = ready || list.find((t) => baseLang(t.language) === baseLang(cfg.src)) || list[0];
+      const pick = ready || list.find((t) => baseLang(t.language) === baseLang(cfg.src)) || list.find((t) => t.mode === 'showing') || list[0];
       const old = pick.mode;
       this.giveBack = () => { this.giveBack = null; try { pick.mode = old; } catch (e) { /* bo qua */ } };   // tra lai phu de cua trang khi ngung dich
       pick.mode = 'hidden';
@@ -1650,13 +1685,49 @@
       return true;
     }
 
+    parts() {
+      return (this.common = this.common || Promise.all([asset('web/tinyasr.wasm'), asset('web/tinyasr-relaxed.wasm').catch(() => null), asset('models/silero_vad.onnx.gz')]));
+    }
+    // Nghe phan sap xem de doan ngon ngu. Can it nhat vai giay tieng noi; cang nghe nhieu thi cang de chap nhan
+    async detect(src) {
+      this.status('Đang chuẩn bị đoán ngôn ngữ…');
+      const [[wasm, relaxed, vad], lid] = await Promise.all([this.parts(), asset('models/tinylid.bin.gz')]);
+      if (!this.alive) return;
+      let got = null;
+      const ask = (m) => new Promise((ok, no) => { got = { ok, no }; this.engine.send(m); });
+      const engine = await startEngine((m) => { if (!got) return; if (m.type === 'error') got.no(new Error(m.text)); else got.ok(m); });
+      if (!this.alive) return engine.stop();
+      this.engine = engine;
+      const NEED = [[4, 0.8], [8, 0.6], [15, 0.5]], ENOUGH = 28, LEAST = 0.4, FAR = 180;
+      try {
+        await ask({ type: 'lidinit', wasm, relaxed, vad, lid, langs: Object.values(MODELS).flat().join(',') });
+        let pos = this.video.currentTime, first = pos, errors = 0;
+        while (this.check()) {
+          const t = this.video.currentTime;
+          if (t > pos + 3 || t < first - 1) pos = first = t;   // nguoi xem vua tua
+          this.status('Đang nghe để đoán ngôn ngữ…');
+          if (pos - t > FAR) { await sleep(500); continue; }   // mo dau dai khong co tieng noi: doi xem toi
+          let c;
+          try { c = await src.next(pos); errors = 0; } catch (e) {
+            if (++errors >= 3) throw e;
+            await sleep(1000); continue;
+          }
+          if (!this.check()) return;
+          if (c && c.wait) { await sleep(400); continue; }
+          const r = await ask({ type: 'lid', pcm: c ? c.pcm : new Float32Array(0) });
+          if (NEED.some(([s, p]) => r.sec >= s && r.p >= p) || ((!c || r.sec >= ENOUGH) && r.p >= LEAST)) return r.lang;
+          if (!c || r.sec >= ENOUGH) throw new Error('chưa đoán được ngôn ngữ của video. Hãy chọn ngôn ngữ ở mục Video nói');
+          pos = Math.max(c.end, pos + 0.1);
+        }
+      } finally { engine.stop(); if (this.engine === engine) this.engine = null; }
+    }
     async loadEngine() {
       const model = modelOf(this.lang);
       const mb = (n) => (n / 1048576).toFixed(0);
-      const [wasm, relaxed, vad] = await Promise.all([asset('web/tinyasr.wasm'), asset('web/tinyasr-relaxed.wasm').catch(() => null), asset('models/silero_vad.onnx.gz')]);
-      const asr = await asset(`models/${model}.tzf.gz`, (n, t) => this.alive && this.status(`Tải mô hình: ${mb(n)}${t ? '/' + mb(t) : ''} MB (chỉ lần đầu)`));
+      const [wasm, relaxed, vad] = await this.parts();
+      const asr = await asset(`models/${model}.tzf.gz`, (n, t) => this.alive && this.status(`Tải mô hình: ${mb(n)}${t ? '/' + mb(t) : ''} MB (chỉ lần đầu)${this.extra()}`));
       if (!this.alive) return;
-      this.status('Đang nạp mô hình…');
+      this.status('Đang nạp mô hình…' + this.extra());
       await new Promise((ok, no) => {
         startEngine((m) => {
           if (m.type === 'ready') ok();
@@ -2287,7 +2358,7 @@
       sync.push(() => { sel.value = cfg[key]; now.textContent = langName(cfg[key]); });
       return h('label.pick', {}, h('span', { text: label }), now, sel);
     };
-    const langs = () => h('div.langs', {}, langPick('Video nói', Object.values(MODELS).flat(), 'src'), svg('right', 18), langPick('Dịch sang', TARGETS, 'dst'));
+    const langs = () => h('div.langs', {}, langPick('Video nói', ['auto', ...Object.values(MODELS).flat()], 'src'), svg('right', 18), langPick('Dịch sang', TARGETS, 'dst'));
     const note = h('p.note', { 'data-id': 'note', role: 'status', text: 'Phát video rồi bấm Bắt đầu dịch.' });
     const fill = h('i'), load = h('div.load', { hidden: true }, fill);
     const go = h('button.go', { 'data-id': 'go' });
@@ -2508,11 +2579,11 @@
       if (keys === LOOK) picture = null;
       change({ ...keys });
     } });
-    const viaHint = h('small'), viaRow = seg('Nơi dịch', 'via', [['google', 'Google'], ['device', 'Trên máy'], ['auto', 'Tự động']]);
+    const viaHint = h('small'), viaRow = seg('Nơi dịch', 'via', [['google', 'Google'], ['device', 'Ưu tiên máy'], ['auto', 'Tự động']]);
     viaRow.firstChild.firstChild.appendChild(viaHint);
     let viaNow = null;
     sync.push(() => {
-      const miss = !offlinePair(cfg.src, cfg.dst);
+      const miss = !offlinePair(cfg.src === 'auto' ? 'en' : cfg.src, cfg.dst);
       viaHint.textContent = {
         google: 'Tự nhiên nhất, chữ được gửi tới Google',
         device: miss ? 'Ngôn ngữ đang chọn chưa dịch trên máy được, nên chữ được gửi tới Google' : 'Anh → Việt không gửi gì đi, lần đầu tải 27 MB. Tiếng khác dùng Google',
@@ -2531,7 +2602,7 @@
       actionRow('Phụ đề', 'Trả màu, cỡ và vị trí về ban đầu', resetBtn(SUBS)),
       actionRow('Nút nổi', 'Trả icon, màu và kích thước về ban đầu', resetBtn(LOOK)),
       h('h3', { text: 'Dữ liệu' }),
-      row(h('small', { css: 'display:block;font-size:14px;color:var(--mo)', text: 'Giọng nói được nhận dạng ngay trên iPhone. Phần chữ được gửi tới Google Dịch, trừ khi dịch Anh → Việt với lựa chọn Trên máy. Tắt màn hình riêng thì khi phóng to, iPhone tự quyết định cách hiện phụ đề.' })));
+      row(h('small', { css: 'display:block;font-size:14px;color:var(--mo)', text: 'Giọng nói được nhận dạng ngay trên iPhone. Phần chữ được gửi tới Google Dịch, trừ khi dịch Anh → Việt với lựa chọn Ưu tiên máy. Tắt màn hình riêng thì khi phóng to, iPhone tự quyết định cách hiện phụ đề.' })));
 
     const tabs = h('div.tabs', { role: 'tablist' });
     const turn = (k) => {

@@ -6,12 +6,17 @@ Chạy bằng app miễn phí [Userscripts](https://apps.apple.com/app/userscrip
 *On-device speech recognition and translated subtitles for videos in Safari on iPhone. The interface is in Vietnamese.*
 
 - Dịch được video chưa có phụ đề, kể cả YouTube và video nhúng trong trang khác
+- Tự nhận ra ngôn ngữ trong video, hoặc chọn sẵn
 - Dịch bằng Google hoặc dịch ngay trên máy (Anh → Việt, tiếng khác tự dùng Google)
 - Phụ đề đổi màu theo lời đang nói, nhiều kiểu dựng sẵn và phông chữ, lưu được kiểu riêng
 - Xem toàn màn hình vẫn có phụ đề
 - Tự cập nhật từ repo này
 
 ## Cài đặt
+
+[![Video hướng dẫn cài đặt](https://img.youtube.com/vi/nzTo798oJFY/hqdefault.jpg)](https://www.youtube.com/watch?v=nzTo798oJFY)
+
+[Xem video hướng dẫn](https://www.youtube.com/watch?v=nzTo798oJFY), hoặc làm theo các bước:
 
 1. Cài app Userscripts, chọn thư mục lưu script, rồi bật app trong **Cài đặt → Ứng dụng → Safari → Tiện ích mở rộng** và cho phép mọi trang web.
 2. Mở [translate-iphone.user.js](https://raw.githubusercontent.com/giapducthang/translate-iphone/main/translate-iphone.user.js) trong Safari.
@@ -20,7 +25,7 @@ Chạy bằng app miễn phí [Userscripts](https://apps.apple.com/app/userscrip
 
 ## Cách dùng
 
-1. Phát video, chạm nút **Dịch**, chọn ngôn ngữ, bấm **Bắt đầu dịch**.
+1. Phát video, chạm nút **Dịch**, bấm **Bắt đầu dịch**. Mục **Video nói** để **Tự động**, hoặc chọn sẵn ngôn ngữ nếu bạn biết: nhanh hơn và chắc chắn hơn.
 2. Chạm **bánh răng** để chỉnh phụ đề, nút nổi, cách dịch và kiểm tra cập nhật.
 
 Lần đầu trên mỗi trang web cần tải khoảng 30–40 MB, thêm 27 MB nếu dịch trên máy. Nên dùng Wi-Fi.
@@ -29,11 +34,12 @@ Lần đầu trên mỗi trang web cần tải khoảng 30–40 MB, thêm 27 MB 
 
 - Không dịch được video có khoá bản quyền (như Netflix), luồng HLS phát trực tiếp và trang chỉ có âm thanh Opus.
 - Dịch trên máy hiện chỉ có Anh → Việt.
+- Tự nhận ngôn ngữ có thể nhầm giữa các tiếng gần nhau (như Nga và Belarus), hoặc khi video trộn nhiều thứ tiếng.
 - Dịch bằng Google dùng cổng web không chính thức, nên có thể bị từ chối hoặc ngừng hoạt động bất cứ lúc nào.
 
 ## Dữ liệu và bảo mật
 
-- Âm thanh không rời khỏi máy. Lời thoại dạng chữ được gửi tới Google Dịch, trừ khi dịch Anh → Việt với lựa chọn **Trên máy**.
+- Âm thanh không rời khỏi máy. Lời thoại dạng chữ được gửi tới Google Dịch, trừ khi dịch Anh → Việt với lựa chọn **Ưu tiên máy**.
 - Script chạy trên mọi trang bạn mở trong Safari và tự cập nhật từ repo này. Cài nó nghĩa là bạn tin chủ repo. Muốn tự kiểm soát, hãy fork rồi cài từ bản fork, cách làm có trong [CONTRIBUTING.md](CONTRIBUTING.md).
 - Phát hiện lỗ hổng? Xem [SECURITY.md](SECURITY.md).
 
