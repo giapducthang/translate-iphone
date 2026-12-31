@@ -2,7 +2,7 @@
 
 | Thư mục | Nội dung |
 |---|---|
-| `lite/` | Bộ chạy nhẹ, viết riêng cho repo này. `lite.c` là mã nguồn, `build.sh` biên dịch ra `lite.wasm` (cần `clang` và `lld`). |
+| `lite/` | Bộ chạy nhẹ, viết riêng cho repo này. `lite.c` là mã nguồn, `build.sh` biên dịch ra `lite.wasm` (cần `clang` và `lld`). Giấy phép MIT như phần còn lại của repo. |
 | `en-vi/` | Mô hình Anh → Việt v2.0 (base-memory) của [Firefox Translations](https://github.com/mozilla/translations), giấy phép Mozilla Public License 2.0 (xem `LICENSE`). Tải từ bản sao [andatsoft/unifium-models](https://github.com/andatsoft/unifium-models/releases/tag/bergamot-en-vi-v1). |
 
 ## So với bộ chạy gốc của Firefox (Bergamot)

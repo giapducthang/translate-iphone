@@ -11,7 +11,7 @@
 // @grant        GM.setValue
 // @updateURL    https://raw.githubusercontent.com/giapducthang/translate-iphone/main/translate-iphone.user.js
 // @downloadURL  https://raw.githubusercontent.com/giapducthang/translate-iphone/main/translate-iphone.user.js
-// @license      PolyForm-Noncommercial-1.0.0
+// @license      MIT
 // ==/UserScript==
 
 // Tai main.js tu tag cao nhat cua repo, luu trong may va chay. Ban moi bi loi thi tu quay ve ban truoc.

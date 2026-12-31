@@ -43,7 +43,7 @@ Báo lỗi và góp ý ở mục [Issues](https://github.com/giapducthang/transl
 
 ## Nguồn và giấy phép
 
-Ai cũng được dùng, sửa và chia sẻ mã của repo này, **trừ mục đích thương mại**, theo giấy phép [PolyForm Noncommercial 1.0.0](LICENSE).
+Mã nguồn mở theo giấy phép [MIT](LICENSE): ai cũng được dùng, sửa, chia sẻ và dùng cho mục đích thương mại, miễn là giữ dòng bản quyền.
 
 Các phần của bên khác giữ giấy phép riêng:
 

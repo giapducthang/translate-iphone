@@ -1,4 +1,4 @@
-// Translate iPhone. Copyright (c) 2026 giapducthang. Giay phep: PolyForm Noncommercial 1.0.0 (xem file LICENSE).
+// Translate iPhone. Copyright (c) 2026 giapducthang. Giay phep: MIT (xem file LICENSE).
 // Phien ban lay theo tag cua repo (vi du v0.1.0), khong ghi trong file nay.
 
 /* Nhan dang giong noi: https://github.com/dkaraush/tinyasr (Apache-2.0), tai ve khi bam Bat dau.
